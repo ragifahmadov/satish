@@ -218,6 +218,8 @@ try {
             // və ödəniş yeni təhsilatçıya yazılır — hamısı BİR əməliyyatda. Hüquq: "Təhsilatçı dəyişikliyi" → Dəyişiklik.
             $reassignTo = null;
             $clientId = '';
+            $viaMobile = ($col === 'payments' && !empty($body['viaMobile']));   // Təhsilat (mobil) ekranından — ödəniş SMS-i (QAYDALAR 42)
+            unset($body['viaMobile']);
             if ($col === 'payments') {
                 // Təhsilatçıya bağlı istifadəçi: yalnız bu günün tarixi, yalnız adi ödəniş, təhsilatçı dəyişikliyi yox
                 $why = authz_collector_payment_denied($ctx, $body);
@@ -232,6 +234,7 @@ try {
                     if ($exRow) {
                         if ((string) $exRow['contractId'] !== (string) ($body['contractId'] ?? '')) { fail(409, 'Bu ödəniş nömrəsi artıq istifadə olunub.'); }
                         $out = row_out($exRow, $schema); $out['_duplicate'] = true;
+                        if ($viaMobile) { $smsSt = sms_payment_status($pdo, $exRow['id']); if ($smsSt !== null) { $out['_sms'] = $smsSt; } }   // təkrar sorğu — SMS yenidən getmir
                         json_out($out);   // artıq yazılıb — ikinci dəfə yazılmır, eyni cavab qaytarılır
                         exit;
                     }
@@ -353,6 +356,11 @@ try {
                 $cSel3->execute([':id' => $rowOut['contractId']]);
                 $tier = authz_read_tier($ctx, 'contracts');
                 if ($tier !== null) { $rowOut['_contract'] = authz_project(row_out($cSel3->fetch(), $SCHEMA['contracts']), 'contracts', $tier, $SCHEMA['contracts']); }
+            }
+            // Ödəniş SMS-i: YALNIZ mobil ekrandan («Təhsilat (mobil)» → Dəyişiklik), adi ödəniş; ödəniş artıq yazılıb — SMS xətası ona təsir etmir
+            if ($viaMobile && authz_can($ctx, 'collector-mobile', 2) && (string) ($rowOut['emeliyyatNovu'] ?? '') === 'Ödəniş' && (float) ($rowOut['meblag'] ?? 0) > 0) {
+                try { $rowOut['_sms'] = sms_after_payment($pdo, $ctx, $rowOut); }
+                catch (Throwable $e) { error_log('sms_after_payment: ' . $e->getMessage()); $rowOut['_sms'] = ['status' => 'failed', 'text' => 'SMS göndərilmədi: server xətası']; }
             }
             json_out($rowOut);
             break;

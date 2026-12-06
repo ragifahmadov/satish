@@ -311,6 +311,13 @@ try {
     t('Real bazada hesabat ayları ardıcıldır (boşluq / üst-üstə düşmə yoxdur), açıq ay ən çox biri və sonuncudur (' . count($plist) . ' ay)', $okSeq && $open <= 1 && (!$plist || $open === 1));
 } catch (Throwable $e) { t('Hesabat ayları cədvəli oxundu', false, $e->getMessage()); }
 
+/* ---------- SMS (QAYDALAR 42) ---------- */
+t('SMS: ekranlar reyestrdə (şablonlar, qadağalar, hesabat) və «Uğursuz SMS-i yenidən göndərmək» hüququ', isset(perm_screens()['sms-templates'], perm_screens()['sms-bans'], perm_screens()['report-sms']) && isset(perm_extras()['sms-resend']));
+t('SMS: nömrə 994 + mobil kod; şəhər nömrəsi rədd', sms_msisdn('050 123 45 67') === '994501234567' && sms_msisdn('+994 77 123 45 67') === '994771234567' && sms_msisdn('012 444 55 66') === '');
+t('SMS: mətn latın hərflərinə (7-bit), 160/153 hissə', sms_translit('Əli Şərif ödəniş ₼') === 'Eli Serif odenis AZN' && sms_parts(str_repeat('a', 160)) === 1 && sms_parts(str_repeat('a', 307)) === 3);
+$smsC = sms_config();
+t('SMS: provayder ' . ($smsC['ok'] ? 'QURULUB (SMS_USER / SMS_PASS / SMS_NUMBER_ID var)' : 'QURULMAYIB — SMS göndərilməyəcək'), true);
+
 /* ---------- nəticə ---------- */
 $fail = 0;
 foreach ($results as $r) { if (!$r[1]) $fail++; }

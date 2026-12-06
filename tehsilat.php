@@ -230,8 +230,8 @@ async function send(){
   try{
     const saved=await getJson('api.php?col=payments',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
       clientId:S.pend.clientId, contractId:c.id, meblag:S.pend.amount, odemeTarixi:d.today, collectorId:c.collectorId||'',
-      qeyd:'', qrafikAyIndex:idx, qrafikAyLabel:m?m.label:'', emeliyyatNovu:'Ödəniş'})});
-    S.done={amount:Number(saved.meblag), nomre:c.nomre, cust:(d.customer||{}).name||'', date:saved.odemeTarixi, at:new Date(), contractId:c.id};
+      qeyd:'', qrafikAyIndex:idx, qrafikAyLabel:m?m.label:'', emeliyyatNovu:'Ödəniş', viaMobile:true})});   // viaMobile — ödəniş SMS-i (server qərar verir)
+    S.done={amount:Number(saved.meblag), nomre:c.nomre, cust:(d.customer||{}).name||'', date:saved.odemeTarixi, at:new Date(), contractId:c.id, sms:saved._sms||null};
     S.pend=null; S.view='done';
   }catch(e){ S.sendErr='Göndərilmədi: '+e.message+' Ödəniş yazılmayıbsa yenidən cəhd edin — təkrar yazılmayacaq.'; }
   S.sending=false; render();
@@ -240,7 +240,8 @@ function renderDone(){
   const x=S.done;
   app.innerHTML=`<div class="card" style="text-align:center;padding:24px 14px;"><div class="ok-ico">✓</div><div style="font-size:20px;font-weight:700;">Qəbul edildi</div>
       <div class="big">${fmtMoney(x.amount)}</div><div style="font-weight:600;">№ ${esc(x.nomre)}</div><div>${esc(x.cust)}</div>
-      <div style="color:var(--muted);font-size:14px;margin-top:6px;">${fmtDate(x.date)} · ${String(x.at.getHours()).padStart(2,'0')}:${String(x.at.getMinutes()).padStart(2,'0')}</div></div>
+      <div style="color:var(--muted);font-size:14px;margin-top:6px;">${fmtDate(x.date)} · ${String(x.at.getHours()).padStart(2,'0')}:${String(x.at.getMinutes()).padStart(2,'0')}</div>
+      ${x.sms?`<div id="sms-result" class="tag ${x.sms.status==='sent'?'t-ok':'t-warn'}" style="display:inline-block;margin-top:10px;font-size:13px;white-space:normal;">${esc(x.sms.text)}</div>`:''}</div>
     <button class="btn btn-primary" data-act="new-search">Yeni axtarış</button><div class="gap"></div>
     <button class="btn btn-ghost" data-open="${esc(x.contractId)}">Bu müqaviləyə qayıt</button>`;
 }

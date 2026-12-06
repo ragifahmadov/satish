@@ -220,3 +220,16 @@ Bu fayl brauzerdən açılmır (`.htaccess`). Yeni ekran/hesabat/skript əlavə 
    bağlanıbsa (status tarixi < başlanğıc) çıxarılır; dövrdə / sonra bağlananlar planda qalır. Seçilmiş dövr cavabda (`period`) qayıdır,
    ekranda və Excel-in «Məlumat» vərəqində («Dövr») yazılır. «Axtar» qaydası hər iki ekranda; hüquqlar dəyişmir.
    Ekranda defolt: rejim «Tarix intervalı», hər iki tarix — bu gün (Bakı); «Filtrləri təmizlə» də buna qaytarır (server defoltu — parametrsiz sorğu — hesabat ayıdır).
+42. **SMS (SmileSMS) — 1-ci mərhələ** (`sms.php` qaydalar və göndərmə, `sms-api.php`, `report-api.php?report=sms`; cədvəllər `sms_templates`,
+   `sms_bans`, `sms_log` — $SCHEMA-da deyil, avtomatik yaranır). Provayder: HTTP POST JSON `webSmppBulk.jsp`, başlıqlar X-Username / X-Password /
+   X-Number-Id; giriş məlumatları YALNIZ mühit dəyişənlərində `SMS_USER`, `SMS_PASS`, `SMS_NUMBER_ID` (koda, sənədə, loga yazılmır; boşdursa
+   SMS göndərilmir — «Provayder qurulmayıb»). Mətn MƏCBURİ latın hərflərinə çevrilir (hərfli göndərən adı yalnız 7-bit), ≤ 612, 160/153 hissə.
+   Nömrə — müştərinin «Əlaqə nömrəsi 1» → 994 + 9 rəqəm, yalnız mobil kod (10, 50, 51, 55, 60, 70, 77, 99). **Şablonlar** (ekran
+   `sms-templates`: Baxış / Dəyişiklik / Silmə): növlər Ödəniş (yalnız bir aktiv), Gecikmə, Reklam; dəyişənlər {ad} {soyad} {tam_ad}
+   {muqavile} {tarix} {mebleg} {qaliq} {qrafik_borc} {gecikme_ay} — naməlum dəyişən → 400. **Qadağalar** (ekran `sms-bans`) növ üzrə:
+   ümumi, müştəri üzrə, təhsilatçı üzrə (həmin təhsilatçının QƏBUL ETDİYİ ödəniş); eyni hədəfə bir sətir. **Ödəniş SMS-i**: YALNIZ mobil ekran
+   (`viaMobile` + «Təhsilat (mobil)» → Dəyişiklik, adi ödəniş), ödəniş yazılıb commit olandan SONRA, provayder gözləməsi ≤ 5 san.; ödəniş
+   həmişə qalır; cavabda `_sms` (göndərildi / göndərilmədi / keçildi + səbəb); eyni ödənişə ikinci SMS yoxdur (clientId təkrarında əvvəlki
+   nəticə). Hər cəhd `sms_log`-a və dəyişiklik loguna (`SMS`); şablon/qadağa dəyişiklikləri — eyni tranzaksiyada log. **Hesabat «SMS-lər»**
+   (`report-sms`, Excel + log, əhatə — müqavilə): göndərilməmiş SMS-i yenidən göndərmək — əlavə hüquq `sms-resend` (bir dəfə uğurla; qadağa
+   yenidən yoxlanır). Toplu göndərmə (Gecikmə / Reklam) — 2-ci mərhələ (`claude/PLAN-SMS.md`).

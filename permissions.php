@@ -42,6 +42,9 @@ function perm_screens() {
         'report-discounts' => 'Hesabat: Endirimlər',
         'sales-import' => 'Aylıq satış idxalı',
         'periods' => 'Hesabat ayları (ayın bağlanması)',
+        'sms-templates' => 'SMS şablonları',
+        'sms-bans' => 'SMS qadağaları',
+        'report-sms' => 'Hesabat: SMS-lər',
     ];
 }
 
@@ -55,6 +58,7 @@ function perm_extras() {
         'payment-delete' => 'Ödənişi silmək',
         'contract-status' => 'Müqavilə statusunu dəyişmək',
         'discount' => 'Endirim / borcun silinməsi',
+        'sms-resend' => 'Uğursuz SMS-i yenidən göndərmək',
     ];
 }
 
@@ -108,6 +112,10 @@ function perm_screen_needs() {
         'sales-import' => [],
         // Hesabat ayları: öz API-si (periods-api.php); Baxış = siyahı və yekun, Dəyişiklik = ayı bağlamaq; yenidən açmaq — yalnız admin
         'periods' => [],
+        // SMS: öz API-si (sms-api.php, report-api.php?report=sms); qadağa ekranında müştəri/təhsilatçı seçimi üçün yalnız adlar
+        'sms-templates' => [],
+        'sms-bans' => ['customers' => 'ref', 'collectors' => 'ref'],
+        'report-sms' => ['collectors' => 'ref'],
     ];
 }
 
@@ -694,5 +702,6 @@ function collector_report_prepare($pdo, $body, $old, $id) {
 require_once __DIR__ . '/lookups.php';   // köməkçi məlumatlar + müqavilə statusu qaydaları
 require_once __DIR__ . '/company-debts.php';   // şirkətin borcları
 require_once __DIR__ . '/calls.php';
-require_once __DIR__ . '/periods.php';   // hesabat ayları, ayın bağlanması və kilid (QAYDALAR 40)
+require_once __DIR__ . '/periods.php';
+require_once __DIR__ . '/sms.php';   // SMS (SmileSMS): şablon, qadağa, göndərmə, log (QAYDALAR 42)   // hesabat ayları, ayın bağlanması və kilid (QAYDALAR 40)
 require_once __DIR__ . '/closing.php';   // «Bağlanan müqavilələr» hesabatının qaydaları   // zənglər (ofis əməkdaşının müştəriyə zəngləri)

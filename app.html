@@ -337,7 +337,8 @@ const SCREENS=[
     {id:'lookups',label:'Köməkçi məlumatlar',icon:'lookup'}]},
   {group:'sms',label:'SMS',icon:'phone',children:[
     {id:'sms-templates',label:'SMS şablonları',icon:'phone'},
-    {id:'sms-bans',label:'SMS qadağaları',icon:'phone'}]},
+    {id:'sms-bans',label:'SMS qadağaları',icon:'phone'},
+    {id:'sms-bulk',label:'Toplu SMS',icon:'phone'}]},
   {group:'finance',label:'Maliyyə',icon:'bank',children:[
     {id:'company-debts',label:'Şirkətin borcları',icon:'bank'}]},
 ];
@@ -552,7 +553,8 @@ const SCREEN_DEPS={
   'report-discounts':['collectors','lookup_types','lookup_values'],
   'sms-templates':[],
   'sms-bans':['customers','collectors'],
-  'report-sms':['collectors'],   // təhsilatçı filtri, status; sətirlər report-api.php-dən
+  'report-sms':['collectors'],
+  'sms-bulk':['collectors','salespeople','curators','lookup_types','lookup_values'],   // təhsilatçı filtri, status; sətirlər report-api.php-dən
   'report-closing':['salespeople','collectors','lookup_types','lookup_values'],   // filtr siyahıları; sətirlər report-api.php-dən   // borc yerləri (filtr); sətirlər report-api.php-dən   // təhsilatçı siyahısı; sətirlər report-api.php-dən
   'audit-log':[],
   'user-access':[],
@@ -647,6 +649,7 @@ async function renderScreen(){
     case 'sms-templates': return renderSmsTemplates();
     case 'sms-bans': return renderSmsBans();
     case 'report-sms': return renderReportSms();
+    case 'sms-bulk': return renderSmsBulk();
     case 'audit-log': return renderAuditLog();
     case 'user-access': return renderUserAccess();
     case 'periods': return renderPeriods();
@@ -737,7 +740,7 @@ const SIMPLE_META={
   curators:{title:'Kuratorlar',singular:'kurator',col:'curators'},
 };
 const PAGE_SIZE=5; // siyahı ekranları ilkin açılanda 5 sətir göstərir
-const pageNum={salespeople:1,collectors:1,curators:1,customers:1,contracts:1,'report-overdue':1,'report-collections':1,'report-contracts':1,'report-debtor-sales':1,'report-monthly-plan':1,'report-debt-payments':1,'calls':1,'report-calls':1,'report-closing':1,'report-discounts':1,'report-sms':1,'collector-reports':1,'collector-reports-f':1,'audit-log':1};
+const pageNum={salespeople:1,collectors:1,curators:1,customers:1,contracts:1,'report-overdue':1,'report-collections':1,'report-contracts':1,'report-debtor-sales':1,'report-monthly-plan':1,'report-debt-payments':1,'calls':1,'report-calls':1,'report-closing':1,'report-discounts':1,'report-sms':1,'sms-bulk':1,'collector-reports':1,'collector-reports-f':1,'audit-log':1};
 function paginateArr(array, key, size){
   size=size||PAGE_SIZE;
   const total=array.length;
@@ -4739,6 +4742,175 @@ async function smsResend(id, btn){
   try{ const j=await smsApi('resend',{id}); alert(j.text); await searchSms(); }catch(e){ alert('Göndərilmədi: '+e.message); }
 }
 
+/* ============ TOPLU SMS (sms-bulk-api.php; QAYDALAR 43) ============
+   Axtarış serverdə (əhatə, filtrlər, qadağa, nömrə, son N gün, mətn); brauzer yalnız seçim saxlayır. Göndərmə hissə-hissə (20), eyni opId —
+   server hər alıcını yenidən yoxlayır və eyni əməliyyatda təkrar göndərmir. */
+const SB_CHUNK=20, SB_PAGE_SIZE=100;
+let sbTemplates=[], sbConfigured=null;
+let sbFilters={};
+let sbR={applied:null, rows:[], nov:'', template:null, loading:false, err:'', req:0, sel:new Set(), sending:false, progress:null};
+function resetSbFilters(){ sbFilters={tpl:(sbFilters&&sbFilters.tpl)||'', statusId:'', gecMin:'', gecMax:'', qaliqMin:'', qaliqMax:'', qrafik:'', payFrom:'', payTo:'', tarixFrom:'', tarixTo:'', tehsilatci:'', satici:'', kurator:'', problemsiz:'', bagli:'', recentDays:'7'}; }
+resetSbFilters();
+function sbSelectable(r){ return !r.ban && !!r.msisdn && !r.tooLong; }
+const SB_COLUMNS=[
+  {th:'<th>Müqavilə №</th>', xl:'Müqavilə №', type:'text', width:16, td:r=>`<td>${esc(r.nos.join(', '))}</td>`, val:r=>r.nos.join(', ')},
+  {th:'<th>Müştəri</th>', xl:'Müştəri', type:'text', width:28, td:r=>`<td>${esc(r.name)}</td>`, val:r=>r.name},
+  {th:'<th>Nömrə</th>', xl:'Nömrə', type:'text', width:15, td:r=>`<td>${r.msisdn?'+'+esc(r.msisdn):`<span class="tag tag-red" title="${esc(r.phone)}">nömrə yoxdur</span>`}</td>`, val:r=>r.msisdn?'+'+r.msisdn:r.phone},
+  {th:'<th>Status</th>', xl:'Status', type:'text', width:13, td:r=>`<td>${statusTagHtml(r.status)}</td>`, val:r=>statusName(r.status)},
+  {th:'<th>Təhsilatçı</th>', xl:'Təhsilatçı', type:'text', width:20, td:r=>`<td class="muted">${r.col?esc(collectorName(r.col)):'—'}</td>`, val:r=>r.col?collectorName(r.col):''},
+  {th:'<th class="num">Gecikmə<br>(ay)</th>', xl:'Gecikmə (ay)', type:'int', width:10, td:r=>`<td class="num">${r.gec||''}</td>`, val:r=>r.gec},
+  {th:'<th class="num">Qrafik<br>borcu</th>', xl:'Qrafik borcu', type:'money', width:14, td:r=>`<td class="num">${fmtMoney(r.qrafik)}</td>`, val:r=>r.qrafik},
+  {th:'<th class="num">Qalıq</th>', xl:'Qalıq borc', type:'money', width:14, td:r=>`<td class="num">${fmtMoney(r.qaliq)}</td>`, val:r=>r.qaliq},
+  {th:'<th>Son<br>ödəniş</th>', xl:'Son ödəniş', type:'date', width:12, td:r=>`<td>${r.lastPay?fmtDate(r.lastPay):'—'}</td>`, val:r=>r.lastPay||null},
+  {th:'<th>Qeyd</th>', xl:'Qeyd', type:'text', width:30, td:r=>`<td style="font-size:12px;">${r.ban?`<span class="tag tag-red">${esc(r.ban)}</span>`:''}${r.recent?`<span class="tag tag-amber">son SMS: ${esc(fmtDate(r.recent.slice(0,10))+' '+r.recent.slice(11))}</span>`:''}${r.tooLong?'<span class="tag tag-red">mətn çox uzundur</span>':''}</td>`, val:r=>[r.ban, r.recent?'son SMS: '+r.recent:'', r.tooLong?'mətn çox uzundur':''].filter(Boolean).join('; ')},
+  {th:'<th class="num">SMS</th>', xl:'SMS sayı', type:'int', width:8, td:r=>`<td class="num">${r.parts}</td>`, val:r=>r.parts},
+  {th:'<th>Mətn</th>', xl:'Mətn', type:'text', width:50, td:null, val:r=>r.text},
+];
+function sbFilterDescription(f){
+  f=f||sbR.applied||sbFilters;
+  const out=[{l:'Şablon',v:sbR.template?((SMS_TYPES[sbR.nov]||'')+': '+sbR.template.ad):''}];
+  const add=(l,v)=>{ if(v!=='' && v!=null) out.push({l,v}); };
+  add('Status', f.statusId?statusName(f.statusId):''); add('Gecikmə (ay), ən az', f.gecMin); add('Gecikmə (ay), ən çox', f.gecMax);
+  add('Qalıq, ən az', f.qaliqMin); add('Qalıq, ən çox', f.qaliqMax); add('Qrafik borcu', f.qrafik==='var'?'Var':(f.qrafik==='yox'?'Yoxdur':''));
+  add('Son ödəniş (dan)', f.payFrom?fmtDate(f.payFrom):''); add('Son ödəniş (dək)', f.payTo?fmtDate(f.payTo):'');
+  add('Müqavilə tarixi (dan)', f.tarixFrom?fmtDate(f.tarixFrom):''); add('Müqavilə tarixi (dək)', f.tarixTo?fmtDate(f.tarixTo):'');
+  add('Təhsilatçı', f.tehsilatci?(f.tehsilatci==='__none__'?'Təyin olunmayıb':collectorName(f.tehsilatci)):''); add('Satıcı', f.satici?(f.satici==='__none__'?'Təyin olunmayıb':salespersonName(f.satici)):'');
+  add('Kurator', f.kurator?(f.kurator==='__none__'?'Təyin olunmayıb':(byId(state.curators||[],f.kurator)?fullName(byId(state.curators,f.kurator)):'')):'');
+  add('Problemsiz', f.problemsiz==='1'?'Bəli':''); add('Bağlı müqavilələr', f.bagli==='1'?'Daxil':'Xaric'); add('Son N gündə SMS alanlar', f.recentDays+' gün (seçilmir)');
+  return out;
+}
+async function loadSbTemplates(){
+  try{ const r=await fetch('sms-bulk-api.php?op=templates'); if(!r.ok) throw new Error(await readErr(r,'Server cavabı: '+r.status)); const j=await r.json(); sbTemplates=j.rows||[]; sbConfigured=!!j.configured; }
+  catch(e){ sbTemplates=[]; sbR.err=e.message; }
+  if(sbFilters.tpl && !sbTemplates.some(t=>t.id===sbFilters.tpl)) sbFilters.tpl='';
+  if(currentScreen==='sms-bulk') renderSmsBulk(true);
+}
+async function searchSmsBulk(){
+  const f=sbFilters;
+  if(!f.tpl){ sbR.err='Şablon seçin.'; sbR.applied=null; refreshSb(); return; }
+  sbR.applied=JSON.parse(JSON.stringify(f));
+  const qs=Object.entries(sbR.applied).filter(([k,v])=>v!=='').map(([k,v])=>k+'='+encodeURIComponent(v)).join('&');
+  const my=++sbR.req; sbR.loading=true; sbR.err=''; sbR.progress=null; pageNum['sms-bulk']=1; refreshSb();
+  try{
+    const r=await fetch('sms-bulk-api.php?op=search&'+qs);
+    if(!r.ok) throw new Error(await readErr(r,'Server cavabı: '+r.status));
+    const j=await r.json(); if(my!==sbR.req) return;
+    sbR.rows=j.rows||[]; sbR.nov=j.nov; sbR.template=j.template; sbConfigured=!!j.configured;
+    sbR.sel=new Set(sbR.rows.filter(x=>sbSelectable(x) && !x.recent).map(x=>x.id));   // son N gündə SMS alanlar defolt seçilmir
+  }catch(err){ if(my!==sbR.req) return; sbR.rows=[]; sbR.err='Məlumat yüklənmədi: '+err.message; sbR.applied=null; }
+  finally{ if(my===sbR.req) sbR.loading=false; }
+  if(currentScreen==='sms-bulk') refreshSb();
+}
+function sbResultRows(){ return (sbR.applied && !sbR.loading && !sbR.err)?sbR.rows:[]; }
+function sbStats(){
+  const rows=sbResultRows(), sel=rows.filter(r=>sbR.sel.has(r.id));
+  return {total:rows.length, sel:sel.length, parts:sel.reduce((a,r)=>a+r.parts,0), ban:rows.filter(r=>r.ban).length, nophone:rows.filter(r=>!r.ban && !r.msisdn).length, recent:rows.filter(r=>r.recent).length};
+}
+function refreshSb(){
+  const box=document.getElementById('sb-body'); if(!box) return;
+  const eb=document.getElementById('export-btn'), sumEl=document.getElementById('sb-summary');
+  const rows=sbResultRows();
+  if(eb){ eb.disabled=!rows.length; eb.textContent=rows.length?('Excelə yüklə — '+rows.length+' sətir'):'Excelə yüklə'; }
+  if(sbR.err){ sumEl.innerHTML=''; box.innerHTML=`<div class="banner">${esc(sbR.err)}</div>`; return; }
+  if(!sbR.applied){ sumEl.innerHTML=''; box.innerHTML=`<div class="card muted" style="padding:40px;text-align:center;">Şablon və filtrləri seçib «Axtar» düyməsini basın</div>`; return; }
+  if(sbR.loading){ sumEl.innerHTML=''; box.innerHTML=`<div class="card muted" style="padding:40px;text-align:center;">Axtarılır…</div>`; return; }
+  const s=sbStats(), w=can('sms-bulk',2);
+  sumEl.innerHTML=`<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:space-between;">
+    <div><strong>${s.total}</strong> ${sbR.nov==='ads'?'müştəri':'müqavilə'} · seçilib: <strong id="sb-selcount">${s.sel}</strong> (${s.parts} SMS) · qadağa: ${s.ban} · nömrəsi yoxdur: ${s.nophone} · son ${esc(String(sbR.applied.recentDays))} gündə SMS alıb: ${s.recent}</div>
+    <div style="display:flex;gap:6px;"><button class="btn btn-ghost btn-sm" data-action="sb-all">Hamısını seç</button><button class="btn btn-ghost btn-sm" data-action="sb-none">Seçimi təmizlə</button>
+    ${w?`<button class="btn btn-primary btn-sm" id="sb-send" data-action="sb-send"${s.sel&&!sbR.sending?'':' disabled'}>SMS göndər (${s.sel})</button>`:''}</div></div>
+    ${sbR.template?`<div class="card" style="padding:10px 12px;margin-top:8px;font-size:12.5px;"><span class="muted">Nümunə (${esc(sbR.rows[0]?sbR.rows[0].name:'')}):</span> <span id="sb-sample">${esc(sbR.rows[0]?sbR.rows[0].text:'')}</span></div>`:''}`;
+  if(sbR.progress){ box.innerHTML=sbProgressHtml(); return; }
+  const {pageRows, totalPages, total}=paginateArr(rows,'sms-bulk',SB_PAGE_SIZE);
+  const cols=SB_COLUMNS.filter(c=>c.td);
+  box.innerHTML=`<div class="card"><div class="table-scroll"><table class="table-compact" id="sb-table" style="min-width:1250px;">
+    <thead><tr><th></th>${cols.map(c=>c.th).join('')}</tr></thead><tbody>${pageRows.length
+      ? pageRows.map(r=>`<tr data-sb-row="${r.id}"><td><input type="checkbox" data-sb-sel="${r.id}"${sbR.sel.has(r.id)?' checked':''}${sbSelectable(r)?'':' disabled'}></td>${cols.map(c=>c.td(r)).join('')}</tr>`).join('')
+      : `<tr><td colspan="${cols.length+1}" class="empty" style="padding:40px;">Filtrlərə uyğun alıcı yoxdur</td></tr>`}</tbody></table></div>
+    <div id="pagination-sms-bulk" style="padding:0 14px 14px;">${paginationHtml('sms-bulk',totalPages,total)}</div></div>`;
+}
+function sbProgressHtml(){
+  const p=sbR.progress, pct=p.total?Math.round(p.done/p.total*100):0;
+  return `<div class="card" style="padding:20px;" id="sb-progress"><div style="font-weight:600;margin-bottom:8px;">${p.finished?'Göndərmə bitdi':'Göndərilir…'} ${p.done} / ${p.total}</div>
+    <div style="height:10px;background:var(--bg-page);border-radius:6px;overflow:hidden;"><div style="height:100%;width:${pct}%;background:var(--accent);"></div></div>
+    <div style="margin-top:10px;font-size:13px;" id="sb-result">Göndərildi: <strong>${p.sent}</strong> (${p.parts} SMS) · göndərilmədi: <strong style="color:var(--red);">${p.failed}</strong> · keçildi: <strong>${p.skipped}</strong>${p.stopped?` · dayandırıldı: <strong style="color:var(--red);">${p.stopped}</strong>`:''}</div>
+    ${p.err?`<div class="banner" style="margin-top:10px;">${esc(p.err)}</div>`:''}
+    ${p.finished?`<div style="display:flex;gap:8px;margin-top:12px;">${can('report-sms',1)?'<button class="btn btn-ghost btn-sm" data-action="nav" data-screen="report-sms">«SMS-lər» hesabatına bax</button>':''}<button class="btn btn-ghost btn-sm" data-action="sb-back">Siyahıya qayıt</button></div>`:''}</div>`;
+}
+function renderSmsBulk(loaded){
+  if(!loaded){ setContent(`<div class="topbar"><div><h1>Toplu SMS</h1></div></div><div class="card muted" style="padding:30px;">Yüklənir…</div>`); loadSbTemplates(); return; }
+  sbR.applied=null; sbR.rows=[]; sbR.loading=false; sbR.req++; sbR.progress=null; if(!sbR.err || sbTemplates.length) sbR.err='';
+  const f=sbFilters, o=(v,l,sel)=>`<option value="${esc(v)}"${sel===v?' selected':''}>${esc(l)}</option>`;
+  const ppl=(list,sel)=>o('','Hamısı',sel)+(list||[]).slice().sort((a,b)=>fullName(a).localeCompare(fullName(b),'az')).map(x=>o(x.id,fullName(x),sel)).join('')+o('__none__','Təyin olunmayıb',sel);
+  const sts=(state.lookup_values||[]).filter(v=>{ const t=byId(state.lookup_types||[],v.typeId); return t && t.kod==='contract-status'; }).sort((a,b)=>(a.sira||0)-(b.sira||0));
+  setContent(`
+    <div class="topbar"><div><h1>Toplu SMS</h1><div class="sub">Gecikmə (hər müqavilə üçün) və reklam (hər müştəriyə bir dəfə) SMS-ləri — axtarış nəticəsinə seçilmiş şablonla. Mətndə {mebleg} = qrafik borcu, {tarix} = bu gün</div></div>
+      <div style="display:flex;gap:8px;">${canExtra('export')?`<button class="btn btn-primary" id="export-btn" data-action="export-report" data-report="sms-bulk" disabled>Excelə yüklə</button>`:''}</div></div>
+    ${sbConfigured===false?'<div class="banner" style="margin-bottom:12px;">SMS provayderi qurulmayıb — SMS göndərilməyəcək.</div>':''}
+    ${!sbTemplates.length?`<div class="notice" style="margin-bottom:12px;">Aktiv «Gecikmə» və ya «Reklam» şablonu yoxdur — əvvəlcə SMS → SMS şablonları ekranında yaradın.</div>`:''}
+    <div class="card" style="padding:16px 18px;margin-bottom:14px;">
+      <div class="filters">
+        <div class="field" style="grid-column:span 2;"><label>Şablon</label><select data-sbfilter="tpl">${o('','— seçin —',f.tpl)}${sbTemplates.map(t=>o(t.id,(SMS_TYPES[t.nov]||t.nov)+': '+t.ad,f.tpl)).join('')}</select></div>
+        <div class="field"><label>Status</label><select data-sbfilter="statusId">${o('','Hamısı',f.statusId)}${sts.map(v=>o(v.id,v.ad,f.statusId)).join('')}</select></div>
+        <div class="field"><label>Gecikmə (ay), ən az</label><input type="number" min="0" data-sbfilter="gecMin" value="${esc(f.gecMin)}"></div>
+        <div class="field"><label>Gecikmə (ay), ən çox</label><input type="number" min="0" data-sbfilter="gecMax" value="${esc(f.gecMax)}"></div>
+        <div class="field"><label>Qalıq borc, ən az</label><input type="number" step="0.01" data-sbfilter="qaliqMin" value="${esc(f.qaliqMin)}"></div>
+        <div class="field"><label>Qalıq borc, ən çox</label><input type="number" step="0.01" data-sbfilter="qaliqMax" value="${esc(f.qaliqMax)}"></div>
+        <div class="field"><label>Qrafik borcu</label><select data-sbfilter="qrafik">${o('','Fərq etməz',f.qrafik)}${o('var','Var',f.qrafik)}${o('yox','Yoxdur',f.qrafik)}</select></div>
+        <div class="field"><label>Son ödəniş (dan)</label><input type="date" data-sbfilter="payFrom" value="${esc(f.payFrom)}"></div>
+        <div class="field"><label>Son ödəniş (dək)</label><input type="date" data-sbfilter="payTo" value="${esc(f.payTo)}"></div>
+        <div class="field"><label>Müqavilə tarixi (dan)</label><input type="date" data-sbfilter="tarixFrom" value="${esc(f.tarixFrom)}"></div>
+        <div class="field"><label>Müqavilə tarixi (dək)</label><input type="date" data-sbfilter="tarixTo" value="${esc(f.tarixTo)}"></div>
+        <div class="field"><label>Təhsilatçı</label><select data-sbfilter="tehsilatci">${ppl(state.collectors,f.tehsilatci)}</select></div>
+        <div class="field"><label>Satıcı</label><select data-sbfilter="satici">${ppl(state.salespeople,f.satici)}</select></div>
+        <div class="field"><label>Kurator</label><select data-sbfilter="kurator">${ppl(state.curators,f.kurator)}</select></div>
+        <div class="field"><label>Problemsiz</label><select data-sbfilter="problemsiz">${o('','Fərq etməz',f.problemsiz)}${o('1','Yalnız problemsizlər',f.problemsiz)}</select></div>
+        <div class="field"><label>Bağlı müqavilələr</label><select data-sbfilter="bagli">${o('','Xaric',f.bagli)}${o('1','Daxil',f.bagli)}</select></div>
+        <div class="field"><label>Son neçə gündə SMS alanlar seçilməsin</label><input type="number" min="0" max="365" data-sbfilter="recentDays" value="${esc(f.recentDays)}"></div>
+      </div>
+      ${reportFilterButtonsHtml('sms-bulk','sb-reset')}
+    </div>
+    ${reportDirtyHtml('sms-bulk')}
+    <div id="sb-summary" style="font-size:13px;margin:0 2px 10px;"></div>
+    <div id="sb-body"></div>`);
+  refreshSb();
+}
+function openSbConfirm(){
+  const s=sbStats(); if(!s.sel) return;
+  document.getElementById('modal-panel').innerHTML=`
+    <h2>SMS göndərilsin?</h2>
+    <div style="font-size:14px;line-height:1.8;" id="sb-confirm">
+      Şablon: <strong>${esc((SMS_TYPES[sbR.nov]||'')+': '+(sbR.template?sbR.template.ad:''))}</strong><br>
+      Alıcı: <strong>${s.sel}</strong> · ümumi SMS: <strong>${s.parts}</strong><br>
+      <span class="muted">Siyahıdan çıxarılıb — qadağa: ${s.ban}, nömrə yoxdur: ${s.nophone}; seçilməyib: ${s.total-s.sel-s.ban-s.nophone}</span></div>
+    <div class="notice" style="margin-top:10px;font-size:12.5px;">SMS-lər dərhal göndəriləcək və geri qaytarıla bilməz. Göndərmə hissə-hissə gedir — səhifəni bağlamayın.</div>
+    <div class="modal-actions"><button type="button" class="btn btn-ghost" data-action="close-modal">Ləğv et</button><button type="button" class="btn btn-primary" id="sb-confirm-btn" data-action="sb-confirm">Göndər (${s.sel})</button></div>`;
+  openModal();
+}
+async function runSbSend(){
+  closeModal();
+  const ids=sbR.rows.filter(r=>sbR.sel.has(r.id)).map(r=>r.id), opId=uuidv4();
+  sbR.sending=true; sbR.progress={total:ids.length, done:0, sent:0, failed:0, skipped:0, stopped:0, parts:0, finished:false, err:''};
+  refreshSb();
+  for(let i=0;i<ids.length;i+=SB_CHUNK){
+    const chunk=ids.slice(i,i+SB_CHUNK); let ok=false, tries=0;
+    while(!ok && tries<3){
+      tries++;
+      try{
+        const r=await fetch('sms-bulk-api.php?op=send',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({tpl:sbR.template.id, ids:chunk, opId})});
+        if(!r.ok) throw new Error(await readErr(r,'Server cavabı: '+r.status));
+        const j=await r.json(); const c=j.counts||{};
+        sbR.progress.sent+=c.sent||0; sbR.progress.failed+=c.failed||0; sbR.progress.skipped+=(c.skipped||0)+(c.dup||0); sbR.progress.parts+=c.parts||0; sbR.progress.stopped+=c.stopped||0;
+        ok=true;
+        if(c.stopped){ sbR.progress.err='Göndərmə dayandırıldı: '+Object.values(j.results).find(x=>x.status==='stopped').text; sbR.progress.done=i+chunk.length; sbR.progress.stopped+=ids.length-i-chunk.length; i=ids.length; }
+      }catch(e){ if(tries>=3){ sbR.progress.err='Hissə göndərilmədi: '+e.message+' — «SMS-lər» hesabatında nəticəni yoxlayın.'; i=ids.length; } }
+    }
+    if(ok) sbR.progress.done=Math.min(ids.length, i+chunk.length);
+    refreshSb();
+  }
+  sbR.progress.finished=true; sbR.sending=false; refreshSb();
+}
+
 /* ============ HESABAT: ENDİRİMLƏR (report-api.php?report=discounts) ============
    Sətir = «Endirim» əməliyyatı (borcun silinməsi). Əhatə serverdə; əməkdaş = logda həmin sətri yaradan istifadəçi. */
 const EN_PAGE_SIZE=50;
@@ -5035,6 +5207,13 @@ const REPORT_EXPORTS={
       ];
     },
   },
+  'sms-bulk':{
+    title:'Toplu SMS — alıcılar', file:'Toplu_SMS',
+    columns:()=>SB_COLUMNS,
+    rows:()=>sbResultRows(),
+    filters:()=>sbFilterDescription(),
+    totals:(rows)=>[],
+  },
   sms:{
     title:'SMS-lər', file:'SMS',
     columns:()=>SM_COLUMNS,
@@ -5150,6 +5329,7 @@ const REPORT_SEARCH={
   closing:{filters:()=>bcFilters, applied:()=>bcR.applied, search:searchClosingReport},
   discounts:{filters:()=>enFilters, applied:()=>enR.applied, search:searchDiscounts},
   sms:{filters:()=>smFilters, applied:()=>smR.applied, search:searchSms},
+  'sms-bulk':{filters:()=>sbFilters, applied:()=>sbR.applied, search:searchSmsBulk},
 };
 
 // Export hadisəsini loga yazdır; yazılmasa istisna atılır və fayl YARADILMIR
@@ -5198,7 +5378,7 @@ const AUDIT_ACTIONS={
   USER_UNBLOCK:['Blokdan çıxarıldı','tag-green'], USER_PASSWORD:['Şifrə dəyişdi','tag-amber'], PASSWORD_FAILED:['Şifrə dəyişmə: səhv şifrə','tag-red'],
   USER_DELETE:['İstifadəçi silindi','tag-red'], EXPORT:['Excel export','tag-accent'],
   USER_PERMISSIONS:['Səlahiyyət dəyişdi','tag-amber'], ACCESS_DENIED:['İcazə verilmədi','tag-red'],
-  SMS:['SMS','tag-accent'],
+  SMS:['SMS','tag-accent'], SMS_BULK:['Toplu SMS','tag-accent'],
   PERIOD_CREATE:['Hesabat ayı açıldı','tag-green'], PERIOD_CLOSE:['Ay bağlandı','tag-accent'], PERIOD_REOPEN:['Ay yenidən açıldı','tag-red'], PERIOD_RENAME:['Ayın adı dəyişdi','tag-amber'],
 };
 const AUDIT_ENTITIES={sms_templates:'SMS şablonu',sms_bans:'SMS qadağası',sms_log:'SMS',report_periods:'Hesabat ayı',contract_calls:'Zəng',company_debts:'Şirkət borcu',company_debt_ops:'Şirkət borcu əməliyyatı',lookup_types:'Köməkçi məlumat tipi',lookup_values:'Köməkçi məlumat dəyəri',contracts:'Müqavilə',payments:'Ödəniş',customers:'Müştəri',salespeople:'Satıcı',collectors:'Təhsilatçı',curators:'Kurator',users:'İstifadəçi',reports:'Hesabat'};
@@ -5452,7 +5632,7 @@ function renderHistory(){
 /* ============ SƏLAHİYYƏTLƏR EKRANI (yalnız admin) ============
    Hər istifadəçi üçün: ekran hüquqları (Baxış/Dəyişiklik/Silmə), ayrıca hüquqlar və hansı müqavilələri görə biləcəyi
    (satıcı / təhsilatçı / kurator əhatəsi). Yadda saxlama serverdə yoxlanılır və loga yazılır. */
-const UA_MAX={periods:2,dashboard:1,payments:2,'collector-mobile':2,'debt-inquiry':1,'report-overdue':1,'report-collections':1,'report-contracts':1,'report-debtor-sales':1,'report-monthly-plan':1,'report-debt-payments':1,'report-calls':1,'report-closing':1,'report-discounts':1,'report-sms':1,'sms-bans':2,'reassign-collector':2,'reassign-curator':2,'sales-import':2}; // bu ekranlarda yuxarı səviyyə mənasızdır
+const UA_MAX={periods:2,dashboard:1,payments:2,'collector-mobile':2,'debt-inquiry':1,'report-overdue':1,'report-collections':1,'report-contracts':1,'report-debtor-sales':1,'report-monthly-plan':1,'report-debt-payments':1,'report-calls':1,'report-closing':1,'report-discounts':1,'report-sms':1,'sms-bans':2,'sms-bulk':2,'reassign-collector':2,'reassign-curator':2,'sales-import':2}; // bu ekranlarda yuxarı səviyyə mənasızdır
 const UA_LEVELS=[[1,'Baxış'],[2,'Dəyişiklik'],[3,'Silmə']];
 const UA_EXTRA_HINT={'sms-resend':'«SMS-lər» hesabatından göndərilməmiş SMS-i yenidən göndərmək','goods-return':'ödəniş ekranında "Mal qaytarılması" qeydi','court-notes':'müqavilədə məhkəmə qeydi əlavə etmək / silmək','export':'hesabatları Excelə yükləmək (hər export logda qalır)','payment-edit':'qeyd olunmuş ödənişin məbləğini/tarixini dəyişmək','payment-delete':'qeyd olunmuş ödənişi silmək','discount':'ödəniş ekranında endirim etmək və ya qalan borcu silmək (səbəb məcburi; pul sayılmır)','contract-status':'müqavilənin statusunu əllə dəyişmək (Normal, Gecikmə, Məhkəmə, İcra…); ödəniş zamanı avtomatik dəyişiklik bu hüquqdan asılı deyil'};
 const UA_SCOPE_TYPES=[['salespeople','Satıcılar'],['collectors','Təhsilatçılar'],['curators','Kuratorlar']];
@@ -5708,6 +5888,12 @@ document.addEventListener('click', async (e)=>{
   if(action==='bc-reset'){ resetBcFilters(); renderReportClosing(); return; }
   if(action==='en-reset'){ resetEnFilters(); renderReportDiscounts(); return; }
   if(action==='sm-reset'){ resetSmFilters(); renderReportSms(); return; }
+  if(action==='sb-reset'){ resetSbFilters(); renderSmsBulk(true); return; }
+  if(action==='sb-all'){ sbResultRows().forEach(r=>{ if(sbSelectable(r)) sbR.sel.add(r.id); }); refreshSb(); return; }
+  if(action==='sb-none'){ sbR.sel.clear(); refreshSb(); return; }
+  if(action==='sb-send'){ openSbConfirm(); return; }
+  if(action==='sb-confirm'){ runSbSend(); return; }
+  if(action==='sb-back'){ sbR.progress=null; await searchSmsBulk(); return; }
   if(action==='sms-tpl-new'){ openSmsTemplate(''); return; }
   if(action==='sms-tpl-edit'){ openSmsTemplate(btn.dataset.id); return; }
   if(action==='sms-tpl-del'){ await withButtonLoading(btn, ()=>deleteSmsTemplate(btn.dataset.id)); return; }
@@ -5756,6 +5942,7 @@ document.addEventListener('click', async (e)=>{
     if(key==='report-closing'){ refreshBc(); return; }
     if(key==='report-discounts'){ refreshEn(); return; }
     if(key==='report-sms'){ refreshSm(); return; }
+    if(key==='sms-bulk'){ refreshSb(); return; }
     if(key==='collector-reports-f'){ refreshCrFilter(); return; }
     if(key==='collector-reports'){ const sv=document.getElementById('search-collector-reports'); const q=sv&&sv.value.length>=3?sv.value:''; const {pageRows,totalPages,total}=paginateArr(crListFiltered(q),key);
       document.getElementById('tbody-collector-reports').innerHTML=crRowsHtml(pageRows); document.getElementById('pagination-collector-reports').innerHTML=paginationHtml(key,totalPages,total); return; }
@@ -5909,6 +6096,8 @@ document.addEventListener('change', (e)=>{
   if(ds.bcfilter){ bcFilters[ds.bcfilter]=t.value; updateReportDirty('closing'); return; }
   if(ds.enfilter){ enFilters[ds.enfilter]=t.value; updateReportDirty('discounts'); return; }
   if(ds.smfilter){ smFilters[ds.smfilter]=t.value; updateReportDirty('sms'); return; }
+  if(ds.sbfilter){ sbFilters[ds.sbfilter]=t.value; updateReportDirty('sms-bulk'); return; }
+  if(ds.sbSel){ if(t.checked) sbR.sel.add(ds.sbSel); else sbR.sel.delete(ds.sbSel); refreshSb(); return; }   // seçilən say və SMS sayı yenilənsin
   if(ds.smsGlobal){ smsGlobalToggle(); return; }
   if(t.id==='sb-scope'){ document.getElementById('sb-cust-f').style.display=t.value==='customer'?'':'none'; document.getElementById('sb-col-f').style.display=t.value==='collector'?'':'none'; return; }
   if(t.form && t.form.id==='call-form' && (t.name==='elaqeNeticeId' || t.name==='danisiqNeticeId')){ clFormSync(t.form, true); return; }
@@ -5932,7 +6121,7 @@ document.addEventListener('click', (e)=>{
 document.addEventListener('keydown', (e)=>{
   if(e.key!=='Enter') return;
   const ds=(e.target && e.target.dataset)||{};
-  const key=ds.ofilter!==undefined?'overdue':(ds.cfilter!==undefined?'collections':(ds.csfilter!==undefined?'contracts':(ds.crfilter!==undefined?'collector-reports':(ds.dsfilter!==undefined?'debtor-sales':(ds.mpfilter!==undefined?'monthly-plan':(ds.dpfilter!==undefined?'debt-payments':(ds.clofilter!==undefined?'calls-overdue':(ds.clhfilter!==undefined?'calls-history':(ds.rcfilter!==undefined?'report-calls':(ds.bcfilter!==undefined?'closing':(ds.enfilter!==undefined?'discounts':(ds.cpfilter!==undefined?'collector-plan':(ds.smfilter!==undefined?'sms':null)))))))))))));
+  const key=ds.ofilter!==undefined?'overdue':(ds.cfilter!==undefined?'collections':(ds.csfilter!==undefined?'contracts':(ds.crfilter!==undefined?'collector-reports':(ds.dsfilter!==undefined?'debtor-sales':(ds.mpfilter!==undefined?'monthly-plan':(ds.dpfilter!==undefined?'debt-payments':(ds.clofilter!==undefined?'calls-overdue':(ds.clhfilter!==undefined?'calls-history':(ds.rcfilter!==undefined?'report-calls':(ds.bcfilter!==undefined?'closing':(ds.enfilter!==undefined?'discounts':(ds.cpfilter!==undefined?'collector-plan':(ds.smfilter!==undefined?'sms':(ds.sbfilter!==undefined?'sms-bulk':null))))))))))))));
   if(!key) return;
   e.preventDefault();
   if(ds.dpfilter!==undefined) dpFilters[ds.dpfilter]=e.target.value;
@@ -5942,6 +6131,7 @@ document.addEventListener('keydown', (e)=>{
   if(ds.bcfilter!==undefined) bcFilters[ds.bcfilter]=e.target.value;
   if(ds.enfilter!==undefined) enFilters[ds.enfilter]=e.target.value;
   if(ds.smfilter!==undefined) smFilters[ds.smfilter]=e.target.value;
+  if(ds.sbfilter!==undefined) sbFilters[ds.sbfilter]=e.target.value;
   if(ds.mpfilter!==undefined) mpFilters[ds.mpfilter]=e.target.value;
   if(ds.cpfilter!==undefined) cpFilters[ds.cpfilter]=e.target.value;
   if(ds.cfilter!==undefined) collFilters[ds.cfilter]=e.target.value;   // tarix sahəsi "change" verməmiş ola bilər

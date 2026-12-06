@@ -233,3 +233,13 @@ Bu fayl brauzerdən açılmır (`.htaccess`). Yeni ekran/hesabat/skript əlavə 
    nəticə). Hər cəhd `sms_log`-a və dəyişiklik loguna (`SMS`); şablon/qadağa dəyişiklikləri — eyni tranzaksiyada log. **Hesabat «SMS-lər»**
    (`report-sms`, Excel + log, əhatə — müqavilə): göndərilməmiş SMS-i yenidən göndərmək — əlavə hüquq `sms-resend` (bir dəfə uğurla; qadağa
    yenidən yoxlanır). Toplu göndərmə (Gecikmə / Reklam) — 2-ci mərhələ (`claude/PLAN-SMS.md`).
+43. **Toplu SMS (SMS 2-ci mərhələ)** (`sms-bulk-api.php`, `sms.php` → `sms_bulk_*`; ekran `sms-bulk`: Baxış — axtarış, Dəyişiklik — göndərmə;
+   bağlı təhsilatçı istifadəçisinin girişi yoxdur). Şablon — aktiv «Gecikmə» və ya «Reklam». Axtarış müqavilə əhatəsindən keçir; filtrlər:
+   status, gecikmə ayı, qalıq borc, qrafik borcu, son ödəniş, müqavilə tarixi, təhsilatçı / satıcı / kurator, problemsiz (Bağlanan
+   müqavilələr qaydası), bağlılar daxil/xaric. Gecikmə — hər müqavilə bir SMS; Reklam — hər müştəri bir SMS (ilk uyğun müqavilənin
+   məlumatı). Toplu SMS-də {mebleg} = qrafik borcu, {tarix} = bu gün. Qadağa (növ üzrə: ümumi və müştəri) və mobil olmayan nömrə —
+   seçilə bilmir; son N gündə (defolt 7) eyni növ SMS almışlar işarələnir və defolt seçilmir. Göndərmədən əvvəl təsdiq (alıcı, SMS sayı,
+   çıxarılanlar); hissə-hissə (brauzer 20, server ≤ 50), eyni `opId`; server hər alıcını YENİDƏN yoxlayır (əhatə, qadağa, nömrə, mətn) və
+   eyni opId daxilində təkrar göndərmir; hamıya aid provayder xətası (login, balans, qurulmayıb) olanda qalanları dayandırılır. Hər SMS
+   `sms_log`-da (opId ilə), dəyişiklik loguna hər hissə üçün bir `SMS_BULK` xülasəsi (eyni opId — logda bir əməliyyat). Alıcılar siyahısı
+   Excel-ə (export açarı `sms-bulk`).

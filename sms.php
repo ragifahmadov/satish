@@ -44,7 +44,9 @@ function sms_ensure($pdo) {
     $pdo->exec("CREATE TABLE IF NOT EXISTS sms_log (
         id CHAR(36) NOT NULL PRIMARY KEY, createdAt DATETIME NOT NULL, nov VARCHAR(10) NOT NULL, contractId CHAR(36) NULL, customerId CHAR(36) NULL,
         paymentId CHAR(36) NULL, msisdn VARCHAR(20) NULL, metn TEXT NULL, parts INT NOT NULL, status VARCHAR(10) NOT NULL, errorCode VARCHAR(20) NULL,
-        errorText VARCHAR(255) NULL, providerId VARCHAR(40) NULL, userId VARCHAR(36) NULL, username VARCHAR(100) NULL, retryOf CHAR(36) NULL)" . $cs);
+        errorText VARCHAR(255) NULL, providerId VARCHAR(40) NULL, userId VARCHAR(36) NULL, username VARCHAR(100) NULL, retryOf CHAR(36) NULL, opId CHAR(36) NULL)" . $cs);
+    try { $pdo->query("SELECT opId FROM sms_log WHERE 1 = 0"); }      // 1-ci mərhələdə yaranmış cədvələ toplu göndərmə sütunu
+    catch (Throwable $e) { $pdo->exec("ALTER TABLE sms_log ADD COLUMN opId CHAR(36) NULL"); }
     $done = true;
 }
 
@@ -138,12 +140,14 @@ function sms_http_send($msisdn, $text) {
 }
 
 // sms_log + audit (log yazılmasa da SMS nəticəsi itmir — audit_event xətanı udur; sms_log isə məcburidir)
-function sms_log_write($pdo, $ctx, $e) {
+// $audit = false — toplu göndərmədə: hər SMS ayrıca loga yazılmır, hissə üzrə bir xülasə (SMS_BULK, eyni opId)
+function sms_log_write($pdo, $ctx, $e, $audit = true) {
     $id = make_uuid();
-    $pdo->prepare("INSERT INTO sms_log (id, createdAt, nov, contractId, customerId, paymentId, msisdn, metn, parts, status, errorCode, errorText, providerId, userId, username, retryOf)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")->execute([$id, gmdate('Y-m-d H:i:s'), $e['nov'], $e['contractId'] ?? null, $e['customerId'] ?? null, $e['paymentId'] ?? null,
+    $pdo->prepare("INSERT INTO sms_log (id, createdAt, nov, contractId, customerId, paymentId, msisdn, metn, parts, status, errorCode, errorText, providerId, userId, username, retryOf, opId)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")->execute([$id, gmdate('Y-m-d H:i:s'), $e['nov'], $e['contractId'] ?? null, $e['customerId'] ?? null, $e['paymentId'] ?? null,
         $e['msisdn'] ?? null, $e['metn'] ?? null, (int) ($e['parts'] ?? 0), $e['status'], $e['errorCode'] ?? null, isset($e['errorText']) ? mb_substr($e['errorText'], 0, 250) : null,
-        $e['providerId'] ?? null, (string) ($ctx['id'] ?? ''), (string) ($ctx['username'] ?? ''), $e['retryOf'] ?? null]);
+        $e['providerId'] ?? null, (string) ($ctx['id'] ?? ''), (string) ($ctx['username'] ?? ''), $e['retryOf'] ?? null, $e['opId'] ?? null]);
+    if (!$audit) return $id;
     $lbl = ['sent' => 'göndərildi', 'failed' => 'göndərilmədi', 'skipped' => 'keçildi'][$e['status']];
     audit_event($pdo, 'SMS', 'SMS (' . SMS_TYPES[$e['nov']] . ') ' . $lbl . ($e['msisdn'] ?? '' ? ': ' . $e['msisdn'] : '') . (!empty($e['errorText']) ? ' — ' . $e['errorText'] : ''),
         ['entity' => 'sms_log', 'entityId' => $id, 'contractId' => $e['contractId'] ?? null]);
@@ -184,4 +188,147 @@ function sms_payment_status($pdo, $paymentId) {
     $r = $st->fetch();
     if (!$r) return null;
     return $r['status'] === 'sent' ? ['status' => 'sent', 'text' => 'SMS göndərildi: +' . $r['msisdn']] : ['status' => $r['status'], 'text' => 'SMS göndərilmədi: ' . $r['errorText']];
+}
+
+/* ---------- Toplu SMS (2-ci mərhələ; QAYDALAR 43) ----------
+   Namizədlər müqavilə əhatəsindən (authz_contract_scope) keçir. Gecikmə — hər müqavilə bir SMS; Reklam — hər müştəri bir SMS
+   (müştərinin uyğun gələn ilk müqaviləsinin məlumatı ilə). {mebleg} toplu SMS-də = qrafik borcu, {tarix} = bu gün.
+   Filtrlər: status, gecikmə ayı (min–maks), qalıq (min–maks), qrafik borcu (var/yox), son ödəniş (dan–dək), müqavilə tarixi (dan–dək),
+   təhsilatçı / satıcı / kurator (hazırkı; __none__ — təyin olunmayıb), problemsiz, bağlılar daxil. */
+const SMS_BULK_MAX_CHUNK = 50;
+
+function sms_bulk_filters($src) {
+    $g = function ($k) use ($src) { return trim((string) ($src[$k] ?? '')); };
+    $f = [];
+    foreach (['statusId', 'tehsilatci', 'satici', 'kurator'] as $k) {
+        $v = $g($k);
+        if ($v !== '' && $v !== '__none__' && !preg_match('/^[0-9a-fA-F-]{36}$/', $v)) fail(400, 'Seçim düzgün deyil (' . $k . ')');
+        $f[$k] = $v;
+    }
+    foreach (['gecMin', 'gecMax'] as $k) { $v = $g($k); if ($v !== '' && !ctype_digit($v)) fail(400, 'Gecikmə ayı tam ədəd olmalıdır'); $f[$k] = $v; }
+    foreach (['qaliqMin', 'qaliqMax'] as $k) { $v = str_replace(',', '.', $g($k)); if ($v !== '' && !is_numeric($v)) fail(400, 'Qalıq borc rəqəm olmalıdır'); $f[$k] = $v; }
+    foreach (['payFrom', 'payTo', 'tarixFrom', 'tarixTo'] as $k) { $v = $g($k); if ($v !== '' && !period_valid_date($v)) fail(400, 'Tarix düzgün deyil (' . $k . ')'); $f[$k] = $v; }
+    $f['qrafik'] = $g('qrafik'); if (!in_array($f['qrafik'], ['', 'var', 'yox'], true)) fail(400, 'Qrafik borcu filtri düzgün deyil');
+    $f['problemsiz'] = $g('problemsiz') === '1' ? '1' : '';
+    $f['bagli'] = $g('bagli') === '1' ? '1' : '';
+    $d = $g('recentDays'); if ($d === '') $d = '7';
+    if (!ctype_digit($d) || (int) $d > 365) fail(400, 'Gün sayı 0–365 olmalıdır');
+    $f['recentDays'] = (int) $d;
+    return $f;
+}
+
+// Şablon (aktiv, növü gecikmə və ya reklam)
+function sms_bulk_template($pdo, $id) {
+    $st = $pdo->prepare("SELECT * FROM sms_templates WHERE id = ?"); $st->execute([(string) $id]); $t = $st->fetch();
+    if (!$t) fail(400, 'Şablon seçin.');
+    if (!in_array($t['nov'], ['overdue', 'ads'], true)) fail(400, 'Toplu göndərmə üçün «Gecikmə» və ya «Reklam» şablonu seçin.');
+    if ((int) $t['aktiv'] !== 1) fail(400, 'Şablon passivdir.');
+    return $t;
+}
+
+// Namizədlər. $onlyIds — göndərmə zamanı (müqavilə və ya müştəri id-ləri): digər filtrlər tətbiq olunmur, bağlılar daxil
+function sms_bulk_candidates($pdo, $ctx, $tpl, $f, $onlyIds = null) {
+    sms_ensure($pdo);
+    $nov = $tpl['nov']; $today = baku_today();
+    [$cSql, $params] = authz_contract_scope($ctx, 'c', 'sc');
+    $w = [$cSql];
+    $bid = contract_closed_id($pdo);
+    if ($onlyIds === null) {
+        if ($f['bagli'] !== '1' && $bid !== '') { $w[] = '(c.statusId IS NULL OR c.statusId <> :bid)'; $params[':bid'] = $bid; }
+        if ($f['statusId'] !== '') { $w[] = 'c.statusId = :fst'; $params[':fst'] = $f['statusId']; }
+        foreach (['tehsilatci' => 'currentCollectorId', 'satici' => 'salespersonId', 'kurator' => 'currentCuratorId'] as $k => $col) {
+            if ($f[$k] === '__none__') $w[] = "(c.$col IS NULL OR c.$col = '')";
+            elseif ($f[$k] !== '') { $w[] = "c.$col = :f$k"; $params[":f$k"] = $f[$k]; }
+        }
+        if ($f['tarixFrom'] !== '') { $w[] = 'c.tarix >= :tf'; $params[':tf'] = $f['tarixFrom']; }
+        if ($f['tarixTo'] !== '') { $w[] = 'c.tarix <= :tt'; $params[':tt'] = $f['tarixTo']; }
+    } else {
+        if (!$onlyIds) return [];
+        $ph = [];
+        foreach (array_values($onlyIds) as $i => $v) { $ph[] = ':oid' . $i; $params[':oid' . $i] = (string) $v; }
+        $w[] = ($nov === 'ads' ? 'c.customerId' : 'c.id') . ' IN (' . implode(',', $ph) . ')';
+    }
+    $st = $pdo->prepare("SELECT c.id, c.nomre, c.tarix, c.meblag, c.ilkinOdenis, c.muddet, c.statusId, c.customerId, c.currentCollectorId,
+            cu.soyad, cu.ad, cu.ataAdi, cu.elaqeNomre1,
+            COALESCE(ps.paid, 0) AS paid, COALESCE(ps.ret, 0) AS ret, ps.lastPay
+        FROM contracts c LEFT JOIN customers cu ON cu.id = c.customerId
+        LEFT JOIN (SELECT contractId,
+                SUM(CASE WHEN emeliyyatNovu = 'Geri qaytarma' THEN 0 ELSE meblag END) AS paid,
+                SUM(CASE WHEN emeliyyatNovu = 'Geri qaytarma' THEN -meblag ELSE 0 END) AS ret,
+                MAX(CASE WHEN emeliyyatNovu NOT IN ('Geri qaytarma', 'Endirim') AND meblag > 0 THEN odemeTarixi END) AS lastPay
+            FROM payments GROUP BY contractId) ps ON ps.contractId = c.id
+        WHERE " . implode(' AND ', $w) . " ORDER BY c.nomre ASC");
+    $st->execute($params);
+    $list = $st->fetchAll();
+    $ids = contract_status_ids($pdo); $normalId = (string) ($ids['normal'] ?? '');
+    $pays = [];
+    if ($onlyIds === null && $f['problemsiz'] === '1' && $list) {   // «problemsiz»: müqavilə boyu ayın sonunda gecikmə 2 taksitə çatmayıb (Bağlanan müqavilələr qaydası)
+        $cids = array_column($list, 'id');
+        foreach (array_chunk($cids, 500) as $ch) {
+            $ps = $pdo->prepare("SELECT contractId, odemeTarixi, meblag FROM payments WHERE emeliyyatNovu <> 'Geri qaytarma' AND meblag > 0 AND contractId IN (" . implode(',', array_fill(0, count($ch), '?')) . ")");
+            $ps->execute($ch);
+            foreach ($ps->fetchAll() as $p) $pays[$p['contractId']][] = [(string) $p['odemeTarixi'], (float) $p['meblag']];
+        }
+    }
+    $rows = [];
+    foreach ($list as $c) {
+        $net = (float) $c['meblag'] - (float) $c['ret']; $ilkin = (float) $c['ilkinOdenis']; $m = (int) $c['muddet']; $paid = (float) $c['paid'];
+        $monthly = $m > 0 ? max(0, ($net - $ilkin) / $m) : 0;
+        $qaliq = round($net - $ilkin - $paid, 2);
+        $sched = round(max(0, $monthly * schedule_due_count($c['tarix'], $m, $today) - $paid), 2);
+        $gec = $monthly > 0.009 ? (int) ceil($sched / $monthly - 0.005) : 0;
+        if ($onlyIds === null) {
+            if ($f['gecMin'] !== '' && $gec < (int) $f['gecMin']) continue;
+            if ($f['gecMax'] !== '' && $gec > (int) $f['gecMax']) continue;
+            if ($f['qaliqMin'] !== '' && $qaliq < (float) $f['qaliqMin'] - 0.004) continue;
+            if ($f['qaliqMax'] !== '' && $qaliq > (float) $f['qaliqMax'] + 0.004) continue;
+            if ($f['qrafik'] === 'var' && $sched <= 0.009) continue;
+            if ($f['qrafik'] === 'yox' && $sched > 0.009) continue;
+            $lp = (string) ($c['lastPay'] ?? '');
+            if ($f['payFrom'] !== '' && ($lp === '' || $lp < $f['payFrom'])) continue;
+            if ($f['payTo'] !== '' && ($lp === '' || $lp > $f['payTo'])) continue;
+            if ($f['problemsiz'] === '1') {
+                if ((string) $c['statusId'] !== $normalId || $sched > 0.009) continue;
+                if (closing_max_arrears($c['tarix'], $m, $monthly, $pays[$c['id']] ?? [], $today) >= CLOSING_PROBLEM_ARREARS) continue;
+            }
+        }
+        $rows[] = ['c' => $c, 'qaliq' => $qaliq, 'sched' => $sched, 'gec' => $gec];
+    }
+    // reklam: hər müştəri bir dəfə (ilk uyğun müqavilə)
+    $byKey = [];
+    foreach ($rows as $r) {
+        $k = $nov === 'ads' ? (string) $r['c']['customerId'] : (string) $r['c']['id'];
+        if ($k === '') continue;
+        if (!isset($byKey[$k])) { $byKey[$k] = $r; $byKey[$k]['nos'] = [(string) $r['c']['nomre']]; }
+        else $byKey[$k]['nos'][] = (string) $r['c']['nomre'];
+    }
+    // qadağalar və son N gün
+    $bans = $pdo->prepare("SELECT scope, targetId FROM sms_bans WHERE " . ($nov === 'ads' ? 'tAds' : 'tOverdue') . " = 1");
+    $bans->execute();
+    $gBan = false; $cBan = [];
+    foreach ($bans->fetchAll() as $b) { if ($b['scope'] === 'all') $gBan = true; elseif ($b['scope'] === 'customer') $cBan[(string) $b['targetId']] = true; }
+    $recent = [];
+    if (($f['recentDays'] ?? 0) > 0) {
+        $cut = (new DateTime('now', new DateTimeZone('UTC')))->modify('-' . (int) $f['recentDays'] . ' days')->format('Y-m-d H:i:s');
+        $rq = $pdo->prepare("SELECT customerId, MAX(createdAt) AS d FROM sms_log WHERE nov = ? AND status = 'sent' AND createdAt >= ? GROUP BY customerId");
+        $rq->execute([$nov, $cut]);
+        foreach ($rq->fetchAll() as $x) $recent[(string) $x['customerId']] = (string) $x['d'];
+    }
+    $out = [];
+    foreach ($byKey as $k => $r) {
+        $c = $r['c'];
+        $msisdn = sms_msisdn($c['elaqeNomre1'] ?? '');
+        $vars = ['ad' => (string) $c['ad'], 'soyad' => (string) $c['soyad'], 'tam_ad' => trim($c['soyad'] . ' ' . $c['ad'] . ' ' . $c['ataAdi']),
+            'muqavile' => (string) $c['nomre'], 'tarix' => period_fmt($today), 'mebleg' => sms_money($r['sched']), 'qaliq' => sms_money(max(0, $r['qaliq'])),
+            'qrafik_borc' => sms_money($r['sched']), 'gecikme_ay' => (string) $r['gec']];
+        $text = sms_render($tpl['metn'], $vars);
+        $ban = $gBan ? 'Qadağa: bu növ SMS-lər ümumi dayandırılıb' : (isset($cBan[(string) $c['customerId']]) ? 'Qadağa: müştəriyə SMS göndərilmir' : '');
+        $rd = $recent[(string) $c['customerId']] ?? '';
+        $out[$k] = ['id' => $k, 'contract' => (string) $c['id'], 'customer' => (string) $c['customerId'], 'nos' => $r['nos'],
+            'name' => $vars['tam_ad'], 'phone' => (string) ($c['elaqeNomre1'] ?? ''), 'msisdn' => $msisdn, 'status' => (string) ($c['statusId'] ?? ''),
+            'col' => (string) ($c['currentCollectorId'] ?? ''), 'gec' => $r['gec'], 'qaliq' => $r['qaliq'], 'qrafik' => $r['sched'], 'lastPay' => (string) ($c['lastPay'] ?? ''),
+            'ban' => $ban, 'recent' => $rd !== '' ? (new DateTime($rd, new DateTimeZone('UTC')))->setTimezone(new DateTimeZone('Asia/Baku'))->format('Y-m-d H:i') : '',
+            'text' => $text, 'parts' => sms_parts($text), 'tooLong' => strlen($text) > SMS_MAX_LEN];
+    }
+    return $out;
 }

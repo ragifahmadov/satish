@@ -45,6 +45,7 @@ function perm_screens() {
         'sms-templates' => 'SMS şablonları',
         'sms-bans' => 'SMS qadağaları',
         'report-sms' => 'Hesabat: SMS-lər',
+        'sms-bulk' => 'Toplu SMS',
     ];
 }
 
@@ -116,6 +117,8 @@ function perm_screen_needs() {
         'sms-templates' => [],
         'sms-bans' => ['customers' => 'ref', 'collectors' => 'ref'],
         'report-sms' => ['collectors' => 'ref'],
+        // Toplu SMS: namizədlər sms-bulk-api.php-dən (əhatə serverdə); filtr siyahıları üçün yalnız adlar
+        'sms-bulk' => ['collectors' => 'ref', 'salespeople' => 'ref', 'curators' => 'ref', 'lookup_types' => 'ref', 'lookup_values' => 'ref'],
     ];
 }
 

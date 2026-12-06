@@ -9,7 +9,7 @@
 //  * Yeni ekran/hesabat əlavə edəndə perm_screens() və perm_screen_needs()-də elan edin.
 
 // Struktur dəyişəndə artırın — db.php strukturu yenidən yoxlasın
-const SCOPE_SCHEMA_VERSION = 'scope-v6';   // v6: contract_calls indeksləri   // v2: payments.odemeTarixi indeksi; v4: contracts.statusId, lookup_values.typeId indeksləri
+const SCOPE_SCHEMA_VERSION = 'scope-v7';   // v7: contracts.fieldSaleId, customers.fieldSaleId (sahə satışından yaranma)   // v6: contract_calls indeksləri   // v2: payments.odemeTarixi indeksi; v4: contracts.statusId, lookup_values.typeId indeksləri
 const USERS_SCHEMA_VERSION = 'users-v4';   // v3: users.collectorId (istifadəçi ↔ təhsilatçı bağlantısı); v4: users.salespersonId (mobil satış)
 
 /* ---------- reyestr ---------- */
@@ -28,6 +28,7 @@ function perm_screens() {
         'payments' => 'Ödənişlər',
         'collector-mobile' => 'Təhsilat (mobil)',
         'sales-mobile' => 'Satış (mobil)',
+        'field-sales-review' => 'Sahə satışlarının yoxlanması',
         'reassign-collector' => 'Təhsilatçı dəyişikliyi',
         'reassign-curator' => 'Kurator dəyişikliyi',
         'debt-inquiry' => 'Müştəri borc sorğusu',
@@ -90,6 +91,8 @@ function perm_screen_needs() {
         'collector-mobile' => [],
         // Mobil satış ekranı (satis.php) öz API-si ilə işləyir (satis-api.php); Baxış = ekran, Dəyişiklik = satışı yazmaq
         'sales-mobile' => [],
+        // Sahə satışlarının yoxlanması: öz API-si (field-sales-api.php; əhatə — satıcı); filtr üçün yalnız satıcı adları
+        'field-sales-review' => ['salespeople' => 'ref'],
         'reassign-collector' => ['contracts' => 'ref', 'customers' => 'ref', 'collectors' => 'ref', '@sums' => 1, 'lookup_types' => 'ref', 'lookup_values' => 'ref'],
         'reassign-curator' => ['contracts' => 'ref', 'customers' => 'ref', 'curators' => 'ref', '@sums' => 1, 'lookup_types' => 'ref', 'lookup_values' => 'ref'],
         'debt-inquiry' => ['customers' => 'ref_addr', 'contracts' => 'ref', 'collectors' => 'ref', '@sums' => 1, 'lookup_types' => 'ref', 'lookup_values' => 'ref'],
@@ -127,8 +130,8 @@ function perm_screen_needs() {
 
 // Sinxronlaşdırma zamanı silinməməli olan, $SCHEMA-da olmayan (serverin özünün yazdığı) sütunlar
 function perm_protected_columns($table) {
-    if ($table === 'contracts') return ['currentCollectorId', 'currentCuratorId'];
-    if ($table === 'customers') return ['createdBy'];
+    if ($table === 'contracts') return ['currentCollectorId', 'currentCuratorId', 'fieldSaleId'];
+    if ($table === 'customers') return ['createdBy', 'fieldSaleId'];
     return [];
 }
 
@@ -562,6 +565,8 @@ function ensure_scope_columns($pdo) {
     add_column_if_missing($pdo, 'contracts', 'currentCollectorId', 'CHAR(36) NULL');
     add_column_if_missing($pdo, 'contracts', 'currentCuratorId', 'CHAR(36) NULL');
     add_column_if_missing($pdo, 'customers', 'createdBy', 'CHAR(36) NULL');
+    add_column_if_missing($pdo, 'contracts', 'fieldSaleId', 'CHAR(36) NULL');   // sahə satışından yaranıb (QAYDALAR 45)
+    add_column_if_missing($pdo, 'customers', 'fieldSaleId', 'CHAR(36) NULL');
     add_index_if_missing($pdo, 'contracts', 'currentCollectorId');
     add_index_if_missing($pdo, 'contracts', 'currentCuratorId');
     add_index_if_missing($pdo, 'customers', 'createdBy');

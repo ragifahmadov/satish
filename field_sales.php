@@ -156,3 +156,166 @@ function fs_sale_sms_status($pdo, $fieldSaleId) {
     if (!$r) return null;
     return $r['status'] === 'sent' ? ['status' => 'sent', 'text' => 'SMS göndərildi: +' . $r['msisdn']] : ['status' => $r['status'], 'text' => 'SMS göndərilmədi: ' . $r['errorText']];
 }
+
+/* ---------- 2-ci mərhələ: ofisdə yoxlama (QAYDALAR 45) ----------
+   Ekran «Sahə satışlarının yoxlanması» (`field-sales-review`): Baxış — siyahı, kart, vəsiqə şəkli; Dəyişiklik — təsdiq / rədd.
+   Təsdiq (BİR tranzaksiya, bir opId): FİN (yoxlayıcı düzəldə bilər — loga) üzrə müştəri: varsa ona bağlanır və nömrəsi yenilənir
+   (yeni → «Əlaqə nömrəsi 1», köhnə → «Əlaqə nömrəsi 2», 2-ci dolu olsa da); yoxdursa YARIMÇIQ müştəri (FİN + nömrə). Müqavilə:
+   nömrəsiz, müddətsiz (yarımçıq), tarix = satış günü, satıcı, məbləğ = satış + xidmət, ilkin ödəniş = xidmət, status Normal.
+   Satış tarixi bağlanmış hesabat ayına düşsə də təsdiq olunur (logda qeyd). Rədd — səbəb məcburi.
+   YARIMÇIQ müqavilə (fieldSaleId var VƏ nömrə boş və ya müddət ≤ 0) hesabatlara düşmür (fs_complete_sql); nömrə/müddət yazılanda
+   adi müqaviləyə çevrilir. Yarımçıq müştəri — sahə satışından yaranıb və adı (soyad, ad) boşdur. */
+const FS_STATUS = ['new' => 'Yoxlanılmayıb', 'approved' => 'Təsdiqlənib', 'rejected' => 'Rədd edilib'];
+
+function fs_complete_sql($a) {
+    return "($a.fieldSaleId IS NULL OR $a.fieldSaleId = '' OR (COALESCE($a.nomre, '') <> '' AND COALESCE($a.muddet, 0) > 0))";
+}
+function fs_contract_incomplete($row) {
+    return is_array($row) && (string) ($row['fieldSaleId'] ?? '') !== '' && (trim((string) ($row['nomre'] ?? '')) === '' || (int) ($row['muddet'] ?? 0) <= 0);
+}
+
+function fs_review_need($pdo, $ctx, $level, $what) {
+    if (!authz_can($ctx, 'field-sales-review', $level)) {
+        audit_event($pdo, 'ACCESS_DENIED', 'İcazə verilmədi: Sahə satışlarının yoxlanması — ' . $what, ['entity' => 'field_sales']);
+        fail(403, $level >= 2 ? 'Təsdiq / rədd üçün «Sahə satışlarının yoxlanması» ekranında «Dəyişiklik» hüququ lazımdır.' : 'Bu ekrana icazəniz yoxdur.');
+    }
+}
+
+// Siyahı. $f: status ('' = hamısı), from, to (satış tarixi), satici
+function fs_review_list($pdo, $ctx, $f) {
+    [$sSql, $p] = authz_field_sale_scope($ctx, 'fs', 'rv');
+    $w = [$sSql];
+    if ($f['status'] !== '') { $w[] = 'fs.status = :st'; $p[':st'] = $f['status']; }
+    if ($f['from'] !== '') { $w[] = 'fs.tarix >= :fr'; $p[':fr'] = $f['from']; }
+    if ($f['to'] !== '') { $w[] = 'fs.tarix <= :to'; $p[':to'] = $f['to']; }
+    if ($f['satici'] !== '') { $w[] = 'fs.salespersonId = :sp'; $p[':sp'] = $f['satici']; }
+    $st = $pdo->prepare("SELECT fs.*, c.nomre AS cNomre, c.muddet AS cMuddet, cu.soyad, cu.ad, cu.ataAdi
+        FROM field_sales fs LEFT JOIN contracts c ON c.id = fs.contractId LEFT JOIN customers cu ON cu.id = fs.customerId
+        WHERE " . implode(' AND ', $w) . " ORDER BY fs.createdAt DESC LIMIT 2000");
+    $st->execute($p);
+    $out = [];
+    foreach ($st->fetchAll() as $r) {
+        $out[] = fs_review_row($pdo, $r);
+    }
+    return $out;
+}
+function fs_review_row($pdo, $r) {
+    $at = (new DateTime($r['createdAt'], new DateTimeZone('UTC')))->setTimezone(new DateTimeZone('Asia/Baku'))->format('Y-m-d H:i');
+    $rv = $r['reviewedAt'] ? (new DateTime($r['reviewedAt'], new DateTimeZone('UTC')))->setTimezone(new DateTimeZone('Asia/Baku'))->format('Y-m-d H:i') : '';
+    return ['id' => $r['id'], 'at' => $at, 'tarix' => (string) $r['tarix'], 'fin' => $r['fin'], 'phone' => $r['phone'], 'satis' => (float) $r['satis'], 'xidmet' => (float) $r['xidmet'],
+        'cemi' => round((float) $r['satis'] + (float) $r['xidmet'], 2), 'sp' => (string) $r['salespersonId'], 'salesperson' => audit_ref_label($pdo, 'salespeople', $r['salespersonId']),
+        'user' => (string) ($r['username'] ?? ''), 'status' => $r['status'], 'customer' => (string) ($r['customerId'] ?? ''),
+        'customerName' => trim(audit_full_name($r)), 'contract' => (string) ($r['contractId'] ?? ''),
+        'contractNo' => (string) ($r['cNomre'] ?? ''), 'incomplete' => (string) ($r['contractId'] ?? '') !== '' && (trim((string) ($r['cNomre'] ?? '')) === '' || (int) ($r['cMuddet'] ?? 0) <= 0),
+        'lat' => (float) $r['lat'], 'lng' => (float) $r['lng'], 'acc' => $r['accuracy'] !== null ? (int) $r['accuracy'] : null,
+        'overdueAtSale' => $r['overdue'] !== null ? (float) $r['overdue'] : null,
+        'reviewedAt' => $rv, 'reviewedBy' => (string) ($r['reviewedBy'] ?? ''), 'rejectReason' => (string) ($r['rejectReason'] ?? '')];
+}
+// Bir satış (əhatə daxilində) və ya null
+function fs_review_get($pdo, $ctx, $id) {
+    [$sSql, $p] = authz_field_sale_scope($ctx, 'fs', 'rg');
+    $st = $pdo->prepare("SELECT fs.*, c.nomre AS cNomre, c.muddet AS cMuddet, cu.soyad, cu.ad, cu.ataAdi
+        FROM field_sales fs LEFT JOIN contracts c ON c.id = fs.contractId LEFT JOIN customers cu ON cu.id = fs.customerId WHERE fs.id = :id AND $sSql");
+    $st->execute(array_merge($p, [':id' => (string) $id]));
+    return $st->fetch() ?: null;
+}
+
+// Logda op konteksti (bir əməliyyat) — audit_insert X-Op-Id başlığından oxuyur
+function fs_op_begin($label) {
+    $op = make_uuid();
+    $_SERVER['HTTP_X_OP_ID'] = $op; $_SERVER['HTTP_X_OP_LABEL'] = rawurlencode($label);
+    return $op;
+}
+
+function fs_reject($pdo, $ctx, $id, $reason) {
+    $reason = trim((string) $reason);
+    if ($reason === '') fail(400, 'Rədd səbəbini yazın.');
+    $reason = mb_substr($reason, 0, 250);
+    $r = fs_review_get($pdo, $ctx, $id);
+    if (!$r) fail(404, 'Satış tapılmadı və ya əhatənizdə deyil.');
+    if ($r['status'] !== 'new') fail(409, 'Bu satış artıq ' . mb_strtolower(FS_STATUS[$r['status']] ?? $r['status']) . '.');
+    $pdo->beginTransaction();
+    try {
+        $u = $pdo->prepare("UPDATE field_sales SET status = 'rejected', reviewedAt = ?, reviewedBy = ?, rejectReason = ? WHERE id = ? AND status = 'new'");
+        $u->execute([gmdate('Y-m-d H:i:s'), (string) ($ctx['username'] ?? ''), $reason, $r['id']]);
+        if ($u->rowCount() !== 1) throw new RuntimeException('Bu satış artıq yoxlanılıb.');
+        audit_insert($pdo, ['action' => 'FIELD_SALE_REJECT', 'entity' => 'field_sales', 'entityId' => $r['id'], 'entityLabel' => 'FİN ' . $r['fin'] . ' — ' . sms_money($r['satis']) . ' ₼',
+            'summary' => 'Sahə satışı rədd edildi: FİN ' . $r['fin'] . ' — ' . $reason, 'changes' => [['l' => 'Status', 'o' => FS_STATUS['new'], 'n' => FS_STATUS['rejected']], ['l' => 'Səbəb', 'n' => $reason]]]);
+        $pdo->commit();
+    } catch (Throwable $e) { if ($pdo->inTransaction()) $pdo->rollBack(); if ($e instanceof RuntimeException) fail(409, $e->getMessage()); throw $e; }
+    return fs_review_row($pdo, fs_review_get($pdo, $ctx, $id));
+}
+
+function fs_approve($pdo, $ctx, $id, $finIn) {
+    global $SCHEMA;
+    $r = fs_review_get($pdo, $ctx, $id);
+    if (!$r) fail(404, 'Satış tapılmadı və ya əhatənizdə deyil.');
+    if ($r['status'] !== 'new') fail(409, 'Bu satış artıq ' . mb_strtolower(FS_STATUS[$r['status']] ?? $r['status']) . '.');
+    $fin = $finIn === null || trim((string) $finIn) === '' ? $r['fin'] : fs_norm_fin($finIn);
+    if (!fs_valid_fin($fin)) fail(400, 'FİN 7 simvol olmalıdır (latın hərfləri və rəqəmlər).');
+    $sp = $pdo->prepare("SELECT 1 FROM salespeople WHERE id = ?"); $sp->execute([$r['salespersonId']]);
+    if (!$sp->fetchColumn()) fail(409, 'Satıcı bazada yoxdur — təsdiq olunmur.');
+    $now = date('Y-m-d H:i:s');
+    $phone = (string) $r['phone'];
+    $locked = period_date_locked($pdo, ['role' => 'user'], (string) $r['tarix']) !== '';   // yalnız qeyd üçün (təsdiq bloklanmır)
+    $op = fs_op_begin('Sahə satışının təsdiqi');
+    $pdo->beginTransaction();
+    try {
+        $cu = fs_customer_by_fin($pdo, $fin);
+        $note = [];
+        if ($cu) {
+            $cs = $pdo->prepare("SELECT * FROM customers WHERE id = ?"); $cs->execute([$cu['id']]);
+            $old = row_out($cs->fetch(), $SCHEMA['customers']);
+            $n1 = trim((string) $old['elaqeNomre1']);
+            $set = null;
+            if ($n1 === '') { $set = ['elaqeNomre1' => $phone]; $note[] = 'nömrə əlavə olundu'; }
+            elseif (fs_norm_phone($n1) !== $phone) { $set = ['elaqeNomre1' => $phone, 'elaqeNomre2' => $n1]; $note[] = 'nömrə yeniləndi (köhnəsi → Əlaqə nömrəsi 2)'; }
+            if ($set) {
+                $pdo->prepare("UPDATE customers SET " . implode(', ', array_map(function ($k) { return "$k = ?"; }, array_keys($set))) . " WHERE id = ?")
+                    ->execute(array_merge(array_values($set), [$cu['id']]));
+                $cs->execute([$cu['id']]);
+                audit_log_update($pdo, 'customers', $SCHEMA['customers'], $old, row_out($cs->fetch(), $SCHEMA['customers']));
+            }
+            $customerId = $cu['id'];
+            $custLabel = audit_full_name($cu) !== '' ? audit_full_name($cu) : 'FİN ' . $fin;
+        } else {
+            $customerId = make_uuid();
+            $row = ['id' => $customerId, 'createdAt' => $now];
+            foreach ($SCHEMA['customers'] as [$k, $t]) $row[$k] = cast_in(null, $t);
+            $row['finKod'] = $fin; $row['elaqeNomre1'] = $phone;
+            $row['qeyd'] = 'Sahə satışından yaranıb (yarımçıq) — ' . period_fmt((string) $r['tarix']) . ', satıcı ' . audit_ref_label($pdo, 'salespeople', $r['salespersonId']);
+            $row['createdBy'] = (string) ($ctx['id'] ?? ''); $row['fieldSaleId'] = $r['id'];
+            $cols = array_keys($row);
+            $pdo->prepare("INSERT INTO customers (" . implode(', ', $cols) . ") VALUES (" . implode(',', array_fill(0, count($cols), '?')) . ")")->execute(array_values($row));
+            $cs = $pdo->prepare("SELECT * FROM customers WHERE id = ?"); $cs->execute([$customerId]);
+            audit_log_create($pdo, 'customers', $SCHEMA['customers'], row_out($cs->fetch(), $SCHEMA['customers']));
+            $note[] = 'yeni yarımçıq müştəri';
+            $custLabel = 'FİN ' . $fin . ' (yarımçıq)';
+        }
+        $contractId = make_uuid();
+        $ids = contract_status_ids($pdo);
+        $c = ['id' => $contractId, 'createdAt' => $now];
+        foreach ($SCHEMA['contracts'] as [$k, $t]) $c[$k] = cast_in(null, $t);
+        $c['nomre'] = ''; $c['tarix'] = (string) $r['tarix']; $c['customerId'] = $customerId; $c['salespersonId'] = (string) $r['salespersonId'];
+        $c['meblag'] = round((float) $r['satis'] + (float) $r['xidmet'], 2); $c['ilkinOdenis'] = round((float) $r['xidmet'], 2); $c['muddet'] = 0;
+        $c['qeyd'] = 'Sahə satışı (mobil): satış ' . sms_money($r['satis']) . ' ₼ + xidmət/çatdırılma ' . sms_money($r['xidmet']) . ' ₼; FİN ' . $fin;
+        $c['statusId'] = (string) ($ids['normal'] ?? '') !== '' ? $ids['normal'] : null; $c['statusTarix'] = $c['statusId'] ? (string) $r['tarix'] : null;
+        $c['fieldSaleId'] = $r['id'];
+        $cols = array_keys($c);
+        $pdo->prepare("INSERT INTO contracts (" . implode(', ', $cols) . ") VALUES (" . implode(',', array_fill(0, count($cols), '?')) . ")")->execute(array_values($c));
+        $cc = $pdo->prepare("SELECT * FROM contracts WHERE id = ?"); $cc->execute([$contractId]);
+        audit_log_create($pdo, 'contracts', $SCHEMA['contracts'], row_out($cc->fetch(), $SCHEMA['contracts']));
+        $u = $pdo->prepare("UPDATE field_sales SET status = 'approved', fin = ?, customerId = ?, contractId = ?, reviewedAt = ?, reviewedBy = ? WHERE id = ? AND status = 'new'");
+        $u->execute([$fin, $customerId, $contractId, gmdate('Y-m-d H:i:s'), (string) ($ctx['username'] ?? ''), $r['id']]);
+        if ($u->rowCount() !== 1) throw new RuntimeException('Bu satış artıq yoxlanılıb.');
+        $ch = [['l' => 'Status', 'o' => FS_STATUS['new'], 'n' => FS_STATUS['approved']]];
+        if ($fin !== $r['fin']) $ch[] = ['l' => 'FİN (yoxlayıcı düzəltdi)', 'o' => $r['fin'], 'n' => $fin];
+        $ch[] = ['l' => 'Müştəri', 'n' => $custLabel . ($note ? ' — ' . implode(', ', $note) : '')];
+        $ch[] = ['l' => 'Müqavilə', 'n' => 'yarımçıq: məbləğ ' . sms_money($c['meblag']) . ' ₼, ilkin ödəniş ' . sms_money($c['ilkinOdenis']) . ' ₼, borc ' . sms_money($r['satis']) . ' ₼'];
+        if ($locked) $ch[] = ['l' => 'Qeyd', 'n' => 'Satış tarixi (' . period_fmt((string) $r['tarix']) . ') bağlanmış hesabat ayındadır — təsdiqə icazə verilir'];
+        audit_insert($pdo, ['action' => 'FIELD_SALE_APPROVE', 'entity' => 'field_sales', 'entityId' => $r['id'], 'entityLabel' => 'FİN ' . $fin . ' — ' . sms_money($r['satis']) . ' ₼',
+            'contractId' => $contractId, 'summary' => 'Sahə satışı təsdiqləndi: FİN ' . $fin . ', ' . $custLabel . ($fin !== $r['fin'] ? ' (FİN düzəldildi: ' . $r['fin'] . ' → ' . $fin . ')' : ''), 'changes' => $ch]);
+        $pdo->commit();
+    } catch (Throwable $e) { if ($pdo->inTransaction()) $pdo->rollBack(); if ($e instanceof RuntimeException) fail(409, $e->getMessage()); throw $e; }
+    return fs_review_row($pdo, fs_review_get($pdo, $ctx, $id));
+}

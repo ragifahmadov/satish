@@ -259,3 +259,18 @@ Bu fayl brauzerdən açılmır (`.htaccess`). Yeni ekran/hesabat/skript əlavə 
    **Satış SMS-i** — SMS növü `sale` (yalnız bir aktiv şablon; dəyişənlər {fin} {tarix} {mebleg}=satış {xidmet} {cemi} {satici}), satış commit
    olandan SONRA daxil edilmiş nömrəyə; qadağa növü «Satış» (ümumi və müştəri üzrə); `sms_log.fieldSaleId`; «SMS-lər» hesabatında satış
    SMS-i sahə satışının əhatəsi (satıcı) ilə görünür.
+45. **Satış (mobil) — 2-ci mərhələ: sahə satışlarının yoxlanması** (`field-sales-api.php`, qaydalar `field_sales.php` → `fs_review_*`,
+   `fs_approve`, `fs_reject`; ekran `field-sales-review`: Baxış — siyahı («Axtar», Excel `field-sales` + log), kart (vəsiqə şəkli — baxış
+   loga YAZILMIR, konum xəritə linki, FİN üzrə xəbərdarlıqlar); Dəyişiklik — təsdiq / rədd; əhatə — sahə satışının satıcısı
+   (`authz_field_sale_scope`)). Yalnız «Yoxlanılmayıb» (`new`) satış yoxlanır (təkrar → 409). **Rədd**: səbəb məcburi; log
+   `FIELD_SALE_REJECT`. **Təsdiq** (BİR tranzaksiya, bir opId «Sahə satışının təsdiqi»): yoxlayıcı FİN-i düzəldə bilər (logda köhnə → yeni);
+   FİN bazada varsa müqavilə həmin müştəriyə, nömrə fərqlidirsə yeni → «Əlaqə nömrəsi 1», köhnə → «Əlaqə nömrəsi 2» (dolu olsa da;
+   müştərinin UPDATE logu); yoxdursa YARIMÇIQ müştəri (FİN + nömrə, `customers.fieldSaleId`, CREATE logu). Müqavilə (CREATE logu):
+   nömrəsiz, müddət 0, tarix = satış günü, satıcı, məbləğ = satış + xidmət, ilkin ödəniş = xidmət (borc = satış), status Normal,
+   `contracts.fieldSaleId`. Satış tarixi bağlanmış hesabat ayındadırsa da təsdiq olunur (logda qeyd). Log `FIELD_SALE_APPROVE`.
+   **Yarımçıq müqavilə** = `fieldSaleId` var VƏ (nömrə boş VƏ YA müddət ≤ 0) — `fs_complete_sql()` / brauzerdə `isIncomplete()`:
+   Müqavilələr və Müştərilər ekranlarında «Yarımçıq» nişanı; hesabatlara DÜŞMÜR (İdarə paneli, Gecikmiş, Müqavilə axtarışı,
+   Borclu satışlar, Cari ay planı / Təhsilatçılar üzrə, Bağlanan müqavilələr, Təhsilat hesabatının ilkin ödəniş tabları, Toplu SMS,
+   hesabat ayının şəkli). Yeni hesabat yazanda bu şərt əlavə olunmalıdır. Nömrə və müddət yazılanda adi müqaviləyə çevrilir; bağlanmış
+   ayda yarımçıq müqavilənin YALNIZ müddətini yazmaq kilidə düşmür (`period_write_check`). Sütunlar `contracts.fieldSaleId`,
+   `customers.fieldSaleId` — `perm_protected_columns` + `ensure_scope_columns` (SCOPE_SCHEMA_VERSION scope-v7); siyahıda `_fs` bayrağı.

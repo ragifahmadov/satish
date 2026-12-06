@@ -1,0 +1,62 @@
+<?php
+// «Sahə satışlarının yoxlanması» (Satış (mobil) — 2-ci mərhələ; QAYDALAR 45; qaydalar field_sales.php-də).
+//   GET  field-sales-api.php?op=list&status=&from=&to=&satici=   — siyahı (Baxış; sahə satışı əhatəsi — satıcı)
+//   GET  field-sales-api.php?op=get&id=                          — kart: satış, vəsiqə şəkli, konum, FİN üzrə xəbərdarlıqlar (Baxış)
+//   POST field-sales-api.php?op=approve {id, fin?}               — təsdiq: müştəri (mövcud / yarımçıq) + yarımçıq müqavilə (Dəyişiklik)
+//   POST field-sales-api.php?op=reject {id, reason}              — rədd, səbəb məcburi (Dəyişiklik)
+// Yazılar və log eyni tranzaksiyada (təsdiqdə bir opId). Şəklə baxış loga yazılmır (istifadəçi qərarı).
+header('Content-Type: application/json; charset=utf-8');
+ini_set('display_errors', '0');
+error_reporting(E_ALL);
+set_error_handler(function ($num, $str, $file, $line) { throw new ErrorException($str, 0, $num, $file, $line); });
+set_exception_handler(function ($e) {
+    http_response_code(500);
+    echo json_encode(['error' => 'Server xətası: ' . $e->getMessage() . ' (' . basename($e->getFile()) . ':' . $e->getLine() . ')']);
+    exit;
+});
+
+require_once __DIR__ . '/db.php';
+require_once __DIR__ . '/functions.php';
+require_once __DIR__ . '/auth.php';
+require_login(true);
+$ctx = current_user();
+$pdo = get_pdo();
+fs_ensure($pdo);
+
+$op = (string) ($_GET['op'] ?? '');
+$method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+function fr_out($d) { echo json_encode($d, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE); exit; }
+$uuid = function ($v) { return is_string($v) && preg_match('/^[0-9a-fA-F-]{36}$/', $v); };
+
+if ($method === 'GET' && $op === 'list') {
+    fs_review_need($pdo, $ctx, 1, 'siyahı');
+    $f = ['status' => (string) ($_GET['status'] ?? ''), 'from' => (string) ($_GET['from'] ?? ''), 'to' => (string) ($_GET['to'] ?? ''), 'satici' => (string) ($_GET['satici'] ?? '')];
+    if ($f['status'] !== '' && !isset(FS_STATUS[$f['status']])) fail(400, 'Status düzgün deyil.');
+    foreach (['from', 'to'] as $k) { if ($f[$k] !== '' && !period_valid_date($f[$k])) fail(400, 'Tarix düzgün deyil.'); }
+    if ($f['from'] !== '' && $f['to'] !== '' && $f['from'] > $f['to']) fail(400, 'Başlanğıc tarixi son tarixdən böyük ola bilməz.');
+    if ($f['satici'] !== '' && !$uuid($f['satici'])) fail(400, 'Satıcı düzgün deyil.');
+    fr_out(['rows' => fs_review_list($pdo, $ctx, $f)]);
+}
+if ($method === 'GET' && $op === 'get') {
+    fs_review_need($pdo, $ctx, 1, 'kart');
+    $r = fs_review_get($pdo, $ctx, (string) ($_GET['id'] ?? ''));
+    if (!$r) fail(404, 'Satış tapılmadı və ya əhatənizdə deyil.');
+    $ph = $pdo->prepare("SELECT mime, data, width, height FROM field_sale_photos WHERE fieldSaleId = ? ORDER BY createdAt ASC LIMIT 1");
+    $ph->execute([$r['id']]);
+    $p = $ph->fetch();
+    fr_out(['row' => fs_review_row($pdo, $r), 'look' => $r['status'] === 'new' ? fs_lookup($pdo, $r['fin'], $r['phone']) : null,
+        'photo' => $p ? 'data:' . $p['mime'] . ';base64,' . $p['data'] : null, 'photoSize' => $p ? $p['width'] . '×' . $p['height'] : '']);
+}
+
+if ($method !== 'POST') fail(400, 'Naməlum əməliyyat');
+$body = json_decode(file_get_contents('php://input'), true);
+if (!is_array($body)) fail(400, 'Sorğu düzgün deyil.');
+if ($op === 'approve') {
+    fs_review_need($pdo, $ctx, 2, 'təsdiq');
+    fr_out(['row' => fs_approve($pdo, $ctx, (string) ($body['id'] ?? ''), isset($body['fin']) ? (string) $body['fin'] : null)]);
+}
+if ($op === 'reject') {
+    fs_review_need($pdo, $ctx, 2, 'rədd');
+    fr_out(['row' => fs_reject($pdo, $ctx, (string) ($body['id'] ?? ''), $body['reason'] ?? '')]);
+}
+fail(400, 'Naməlum əməliyyat');

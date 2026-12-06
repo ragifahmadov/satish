@@ -240,7 +240,7 @@ function sms_bulk_candidates($pdo, $ctx, $tpl, $f, $onlyIds = null) {
     sms_ensure($pdo);
     $nov = $tpl['nov']; $today = baku_today();
     [$cSql, $params] = authz_contract_scope($ctx, 'c', 'sc');
-    $w = [$cSql];
+    $w = [$cSql, fs_complete_sql('c')];   // yarımçıq (sahə satışı) müqavilə — toplu SMS-ə düşmür
     $bid = contract_closed_id($pdo);
     if ($onlyIds === null) {
         if ($f['bagli'] !== '1' && $bid !== '') { $w[] = '(c.statusId IS NULL OR c.statusId <> :bid)'; $params[':bid'] = $bid; }

@@ -330,6 +330,10 @@ t('Satış (mobil): sahə satışı əhatəsi — bağlı satıcı yalnız özü
     && authz_field_sale_scope(mk([], [], 'all'), 'fs', 'x')[0] === '1=1' && authz_field_sale_scope(mk([], [], 'selected', ['collectors' => [$spX]]), 'fs', 'x')[0] === '0=1');
 t('Satış (mobil): FİN 7 simvol, nömrə mobil (0 + 9 rəqəm), məbləğ 2 onluq', fs_valid_fin(fs_norm_fin(' 5abc 12x')) && !fs_valid_fin('5ABC12') && fs_norm_phone('+994 55 780 07 07') === '0557800707' && fs_norm_phone('012 444 55 66') === '' && fs_money('950,5') === 950.5 && fs_money('9.999') === null);
 t('Satış SMS-i: növ «Satış», öz dəyişənləri ({fin} {mebleg} {xidmet} {cemi} {satici}); {qaliq} satış şablonunda naməlum', isset(SMS_TYPES['sale']) && sms_unknown_vars('{fin} {mebleg} {xidmet} {cemi} {satici} {tarix}', 'sale') === [] && sms_unknown_vars('{qaliq}', 'sale') === ['qaliq'] && sms_unknown_vars('{fin}', 'payment') === ['fin']);
+t('Sahə satışlarının yoxlanması: ekran reyestrdə; Baxış təsdiq edə bilmir; yarımçıq müqavilə şərti (fieldSaleId + nömrə/müddət)', isset(perm_screens()['field-sales-review'])
+    && !authz_can(mk(['field-sales-review' => 1]), 'field-sales-review', 2) && in_array('fieldSaleId', perm_protected_columns('contracts'), true) && in_array('fieldSaleId', perm_protected_columns('customers'), true)
+    && fs_contract_incomplete(['fieldSaleId' => 'x', 'nomre' => '', 'muddet' => 10]) && fs_contract_incomplete(['fieldSaleId' => 'x', 'nomre' => 'N1', 'muddet' => 0])
+    && !fs_contract_incomplete(['fieldSaleId' => 'x', 'nomre' => 'N1', 'muddet' => 10]) && !fs_contract_incomplete(['fieldSaleId' => '', 'nomre' => '', 'muddet' => 0]));
 $smsC = sms_config();
 t('SMS: provayder ' . ($smsC['ok'] ? 'QURULUB (SMS_USER / SMS_PASS / SMS_NUMBER_ID var)' : 'QURULMAYIB — SMS göndərilməyəcək'), true);
 

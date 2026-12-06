@@ -94,14 +94,16 @@ function period_write_check($pdo, $ctx, $col, $method, $id, $body) {
     }
     $dates = [];
     if ($col === 'contracts' && $method === 'PUT') {
-        $changed = false;
+        $changed = [];
         foreach (PERIOD_FIN_FIELDS as $k) {
             if (!array_key_exists($k, $body)) continue;
             $a = $old[$k]; $b = $body[$k];
             $same = $k === 'tarix' ? substr((string) $a, 0, 10) === substr((string) $b, 0, 10) : abs((float) $a - (float) $b) < 0.005;
-            if (!$same) { $changed = true; break; }
+            if (!$same) $changed[] = $k;
         }
         if (!$changed) return '';
+        // Yarımçıq (sahə satışı) müqavilənin tamamlanması — yalnız müddət yazılır: bağlanmış ayda da olar (QAYDALAR 45)
+        if ($changed === ['muddet'] && fs_contract_incomplete($old)) return '';
     }
     if ($old) $dates[] = (string) $old[$f];
     if ($method !== 'DELETE' && array_key_exists($f, $body)) $dates[] = (string) $body[$f];
@@ -124,7 +126,7 @@ function period_contract_state($pdo, $end, $cSql = '1=1', $cP = []) {
                 SUM(CASE WHEN emeliyyatNovu = 'Geri qaytarma' THEN -meblag ELSE 0 END) AS ret,
                 SUM(CASE WHEN emeliyyatNovu = 'Endirim' THEN meblag ELSE 0 END) AS disc
             FROM payments WHERE odemeTarixi <= :pend GROUP BY contractId) ps ON ps.contractId = c.id
-        WHERE c.tarix <= :cend AND $cSql");
+        WHERE c.tarix <= :cend AND $cSql AND " . fs_complete_sql('c'));
     $st->execute(array_merge($cP, [':pend' => $end, ':cend' => $end]));
     $out = [];
     foreach ($st->fetchAll() as $r) {

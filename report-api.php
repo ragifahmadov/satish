@@ -127,7 +127,7 @@ if ($report === 'collections') {
     $ilkin = [];
     if (!$mobileOwn) {
         [$kSql, $kp] = authz_contract_scope($ctx, 'c', 'ik');
-        $kw = ["c.tarix >= :kfrom", "c.tarix <= :kto", "c.ilkinOdenis > 0", $kSql];
+        $kw = ["c.tarix >= :kfrom", "c.tarix <= :kto", "c.ilkinOdenis > 0", $kSql, fs_complete_sql('c')];   // yarımçıq (sahə satışı) — hesabatlara düşmür
         $kp[':kfrom'] = $from; $kp[':kto'] = $to;
         [$cc2, $cp2] = $colCond('c.currentCollectorId', 'kcol');
         if ($cc2 !== '') { $kw[] = $cc2; $kp += $cp2; }
@@ -166,7 +166,7 @@ if ($report === 'contracts') {
     $like = function ($v) { return '%' . addcslashes(mb_strtolower($v), '%_\\') . '%'; };
 
     [$cSql, $params] = authz_contract_scope($ctx, 'c', 'sc');
-    $where = [$cSql];
+    $where = [$cSql, fs_complete_sql('c')];   // yarımçıq (sahə satışı) — hesabatlara düşmür (QAYDALAR 45)
     if (($v = $g('nomre')) !== '') { $where[] = 'LOWER(c.nomre) LIKE :nomre'; $params[':nomre'] = $like($v); }
     if (($v = $g('tarixDan')) !== '') { report_date_param('tarixDan'); $where[] = 'c.tarix >= :tdan'; $params[':tdan'] = $v; }
     if (($v = $g('tarixDek')) !== '') { report_date_param('tarixDek'); $where[] = 'c.tarix <= :tdek'; $params[':tdek'] = $v; }
@@ -300,7 +300,7 @@ if ($report === 'debtor-sales') {
     $st = $pdo->prepare("SELECT c.id, c.nomre, c.tarix, c.createdAt, c.customerId, c.salespersonId, c.currentCollectorId, c.meblag, c.ilkinOdenis, c.statusId,
             cu.soyad, cu.ad, cu.ataAdi, cu.elaqeNomre1, cu.elaqeNomre2
         FROM contracts c LEFT JOIN customers cu ON cu.id = c.customerId
-        WHERE $cSql AND c.customerId IS NOT NULL AND c.customerId <> ''
+        WHERE $cSql AND " . fs_complete_sql('c') . " AND c.customerId IS NOT NULL AND c.customerId <> ''
         ORDER BY c.customerId, c.tarix, c.createdAt");
     $st->execute($params);
     $contracts = $st->fetchAll();
@@ -425,7 +425,7 @@ function mp_contract_plans($pdo, $ctx, $teh, $from, $to) {
     $toEnd = (new DateTime(substr($to, 0, 8) . '01'))->modify('+1 month')->modify('-1 day')->format('Y-m-d');
     $dueTo = $to === $toEnd ? $to : (new DateTime(substr($to, 0, 8) . '01'))->modify('-1 day')->format('Y-m-d');   // ayı $to-da bitən taksitlər
     [$cSql, $params] = authz_contract_scope($ctx, 'c', 'sc');
-    $where = [$cSql];
+    $where = [$cSql, fs_complete_sql('c')];   // yarımçıq — planda yoxdur
     $bid = contract_closed_id($pdo);
     if ($bid !== '') {
         $where[] = '(c.statusId IS NULL OR c.statusId <> :opbagli OR (c.statusTarix IS NOT NULL AND c.statusTarix >= :opfrom))';
@@ -703,7 +703,7 @@ if ($report === 'closing') {
     [$cSql, $params] = authz_contract_scope($ctx, 'c', 'sc');
     $st = $pdo->prepare("SELECT c.id, c.nomre, c.tarix, c.customerId, c.salespersonId, c.currentCollectorId, c.meblag, c.ilkinOdenis, c.muddet, c.statusId,
             cu.soyad, cu.ad, cu.ataAdi, cu.elaqeNomre1, cu.elaqeNomre2
-        FROM contracts c LEFT JOIN customers cu ON cu.id = c.customerId WHERE $cSql");
+        FROM contracts c LEFT JOIN customers cu ON cu.id = c.customerId WHERE $cSql AND " . fs_complete_sql('c'));
     $st->execute($params);
     $contracts = $st->fetchAll();
     $ps = $pdo->prepare("SELECT p.contractId, p.meblag, p.odemeTarixi, p.emeliyyatNovu FROM payments p WHERE p.contractId IN (SELECT c.id FROM contracts c WHERE $cSql)");

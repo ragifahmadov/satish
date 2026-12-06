@@ -188,7 +188,9 @@ try {
                 $rowTier = $tier;
                 // Əhatəli istifadəçi satıcı/təhsilatçı/kurator sətrini YALNIZ öz əhatəsindəkilər üçün tam alır, qalanları yığcam (ad)
                 if ($isPeople && $scoped && !in_array($r['id'], $ctx['scope'][$col] ?? [], true)) { $rowTier = 'ref'; }
-                $out[] = authz_project($r, $col, $rowTier, $schema);
+                $p = authz_project($r, $col, $rowTier, $schema);
+                if (($col === 'contracts' || $col === 'customers') && !empty($row['fieldSaleId'])) { $p['_fs'] = 1; }   // sahə satışından (Yarımçıq nişanı)
+                $out[] = $p;
             }
             json_out($out);
             break;
@@ -510,6 +512,7 @@ try {
                 throw $e;
             }
             if ($stChanged !== null) { $newOut['_contract'] = api_contract_for_client($stChanged); }
+            if (($col === 'contracts' || $col === 'customers') && !empty($oldRow['fieldSaleId'])) { $newOut['_fs'] = 1; }
             json_out($newOut);
             break;
 

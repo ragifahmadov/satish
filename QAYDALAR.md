@@ -210,3 +210,12 @@ Bu fayl brauzerdən açılmır (`.htaccess`). Yeni ekran/hesabat/skript əlavə 
    açıq ay); bağlı ay seçiləndə «Aktiv / Ümumi satış / Toplanmış / Qalıq borc / Bağlanan» — şəkildən (əhatə müqavilənin bugünkü təyinatı
    ilə), «Toplanan / Qaytarma / Endirim» — dövr üzrə (məlumat kilidli olduğu üçün dəyişmir). Ay yoxdursa köhnə «5-dən 5-dək» qaydası.
    Menyu: «Hesabat ayları» və «Aylıq satış idxalı» — «Administrasiya» qrupunda (qrup admin və bu iki hüquqdan biri olana görünür).
+41. **Cari ay təhsilat planı və «Təhsilatçılar üzrə» — dövr seçimi** (`report-api.php` → `mp_period`, `mp_contract_plans`): iki rejim —
+   **Hesabat ayı** (siyahıda yalnız hesabat ayları; defolt cari açıq ay; açıq ayın sonu = başlanğıc + 1 ay − 1 gün; bağlı ay — başlanğıc–son;
+   hesabat ayı yoxdursa — cari təqvim ayı) və **Tarix intervalı** (`pmode=interval&from&to`, from ≤ to, ən çox 12 ay; server 400).
+   Hesab: **taksitin son günü = ayın son günü**; gecikmə = son günü dövrün başlanğıcından əvvəl olan taksitlər − başlanğıcadək ödənilən;
+   dövrün taksiti = son günü dövrə düşən taksitlər; plan = gecikmə + dövrün taksiti (qalıq borcdan çox deyil); dövrdəki endirim planı
+   azaldır (əvvəl gecikmədən). «Yığılıb»: plan hesabatında — dövrdəki ödənişlər (qaytarma və endirim xaric); «Təhsilatçılar üzrə»də —
+   tarixi dövrə düşən gündəlik hesabatların «Təhsilat məbləği», xərclər də dövr üzrə. Bağlı müqavilə yalnız dövrün başlanğıcından ƏVVƏL
+   bağlanıbsa (status tarixi < başlanğıc) çıxarılır; dövrdə / sonra bağlananlar planda qalır. Seçilmiş dövr cavabda (`period`) qayıdır,
+   ekranda və Excel-in «Məlumat» vərəqində («Dövr») yazılır. «Axtar» qaydası hər iki ekranda; hüquqlar dəyişmir.

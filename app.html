@@ -527,7 +527,7 @@ const SCREEN_DEPS={
   salespeople:['salespeople'],
   collectors:['collectors'],
   curators:['curators'],
-  'collector-reports':['collector_reports','collectors'],
+  'collector-reports':['periods','collector_reports','collectors'],
   lookups:['lookup_types','lookup_values'],
   'company-debts':['company_debts','company_debt_ops'],
   customers:['customers'],
@@ -542,7 +542,7 @@ const SCREEN_DEPS={
   'report-collections':['collectors','salespeople','lookup_types','lookup_values'],   // sətirlər report-api.php-dən (server əhatəni tətbiq edir)
   'report-contracts':['salespeople','collectors','curators','lookup_types','lookup_values'],   // filtr siyahıları; sətirlər report-api.php-dən
   'report-debtor-sales':['salespeople','collectors','lookup_types','lookup_values'],   // filtr siyahıları; sətirlər report-api.php-dən
-  'report-monthly-plan':['collectors','lookup_types','lookup_values'],
+  'report-monthly-plan':['periods','collectors','lookup_types','lookup_values'],
   'report-debt-payments':['company_debts'],
   calls:['collectors','curators','lookup_types','lookup_values'],   // siyahılar və kart calls-api.php-dən (əhatə serverdə)
   'report-calls':['lookup_types','lookup_values'],
@@ -2170,7 +2170,9 @@ function crTabsHtml(){
 /* ---- «Təhsilatçılar üzrə» tabı: cari ayın planı və yığımı (report-api.php?report=collector-plan) ----
    Plan (keçmişdən qalan + cari ayda yığmalı) — Cari ay planı hesabatının qaydası (əhatə + Bağlı xaric, hazırkı təhsilatçı);
    Yığılıb — təhsilatçının bu ay yazdığı gündəlik hesabatlarda «Təhsilat məbləği»; Xərclər — benzin + digər. Yalnız cari ay. */
-let cpR={rows:[], month:'', loading:false, err:'', loaded:false, req:0};
+let cpR={rows:[], month:'', period:null, loading:false, err:'', loaded:false, req:0, applied:null};
+let cpFilters=planPeriodDefaults();
+function resetCpFilters(){ cpFilters=planPeriodDefaults(); }
 function cpPct(a,b){ return b>0.009?Math.round(a/b*1000)/10:null; }
 function cpPctHtml(p){ if(p==null) return '<span class="muted">—</span>'; const cls=p<50?'tag-red':(p<80?'tag-amber':'tag-green'); return `<span class="tag ${cls}">${String(p).replace('.',',')}%</span>`; }
 function cpRows(){
@@ -2197,15 +2199,19 @@ const CP_COLUMNS=[
 ];
 const CP_MONTHS=['Yanvar','Fevral','Mart','Aprel','May','İyun','İyul','Avqust','Sentyabr','Oktyabr','Noyabr','Dekabr'];
 function cpMonthLabel(){ const m=cpR.month||bakuDateIso().slice(0,7); return CP_MONTHS[Number(m.slice(5,7))-1]+' '+m.slice(0,4); }
-function cpFilterDescription(){ return [{l:'Ay',v:cpMonthLabel()+' (cari ay, '+fmtDate(bakuDateIso())+' vəziyyəti)'}]; }
+function cpFilterDescription(){ return [{l:'Dövr',v:(cpR.period?planPeriodText(cpR.period):cpMonthLabel())+' — '+fmtDate(bakuDateIso())+' vəziyyəti'}]; }
 function cpResultRows(){ return (cpR.loaded && !cpR.loading && !cpR.err)?cpRows():[]; }
 async function loadCollectorPlan(){
+  const pe=planPeriodError(cpFilters);
+  if(pe){ cpR.err=pe; cpR.loaded=false; cpR.applied=null; refreshCollectorPlan(); return; }
+  cpR.applied=JSON.parse(JSON.stringify(cpFilters));
   const my=++cpR.req; cpR.loading=true; cpR.err=''; refreshCollectorPlan();
   try{
-    const r=await fetch('report-api.php?report=collector-plan');
+    const qs=planPeriodQuery(cpR.applied);
+    const r=await fetch('report-api.php?report=collector-plan'+(qs?'&'+qs:''));
     if(!r.ok) throw new Error(await readErr(r,'Server cavabı: '+r.status));
     const j=await r.json(); if(my!==cpR.req) return;
-    cpR.rows=j.rows||[]; cpR.month=j.month||''; cpR.loaded=true;
+    cpR.rows=j.rows||[]; cpR.month=j.month||''; cpR.period=j.period||null; cpR.loaded=true;
   }catch(e){ if(my!==cpR.req) return; cpR.rows=[]; cpR.loaded=false; cpR.err='Məlumat yüklənmədi: '+e.message; }
   finally{ if(my===cpR.req) cpR.loading=false; }
   if(currentScreen==='collector-reports' && crTab==='plan') refreshCollectorPlan();
@@ -2218,19 +2224,24 @@ function refreshCollectorPlan(){
   if(cpR.err){ sumEl.innerHTML=''; box.innerHTML=`<div class="banner">${esc(cpR.err)}</div>`; return; }
   if(cpR.loading || !cpR.loaded){ sumEl.innerHTML=''; box.innerHTML=`<div class="card muted" style="padding:40px;text-align:center;">Hesablanır…</div>`; return; }
   const t=cpTotals(rows);
-  sumEl.innerHTML=`${esc(cpMonthLabel())} &nbsp;·&nbsp; Cəmi plan: <strong>${fmtMoney(t.plan)}</strong> (keçmişdən ${fmtMoney(t.arrears)} + cari ay ${fmtMoney(t.cur)}) &nbsp;·&nbsp; Yığılıb: <strong>${fmtMoney(t.coll)}</strong> &nbsp;·&nbsp; İcra: cari ay ${cpPctHtml(t.pctCur)} ümumi ${cpPctHtml(t.pctAll)} &nbsp;·&nbsp; Xərclər: <strong>${fmtMoney(t.exp)}</strong>`;
+  sumEl.innerHTML=`<span id="cp-period">${esc(cpR.period?planPeriodText(cpR.period):cpMonthLabel())}</span> &nbsp;·&nbsp; Cəmi plan: <strong>${fmtMoney(t.plan)}</strong> (keçmişdən ${fmtMoney(t.arrears)} + cari ay ${fmtMoney(t.cur)}) &nbsp;·&nbsp; Yığılıb: <strong>${fmtMoney(t.coll)}</strong> &nbsp;·&nbsp; İcra: cari ay ${cpPctHtml(t.pctCur)} ümumi ${cpPctHtml(t.pctAll)} &nbsp;·&nbsp; Xərclər: <strong>${fmtMoney(t.exp)}</strong>`;
   box.innerHTML=`<div class="card"><div class="table-scroll"><table class="table-compact" id="cp-table">
     <thead><tr>${CP_COLUMNS.map(c=>c.th).join('')}</tr></thead><tbody>${rows.length
       ? rows.map(r=>`<tr>${CP_COLUMNS.map(c=>c.td(r)).join('')}</tr>`).join('')
         +`<tr class="total-row"><td>Cəmi</td><td class="num">${t.contracts}</td><td class="num">${fmtMoney(t.arrears)}</td><td class="num">${fmtMoney(t.cur)}</td><td class="num">${fmtMoney(t.plan)}</td><td class="num">${fmtMoney(t.coll)}</td><td class="num">${cpPctHtml(t.pctCur)}</td><td class="num">${cpPctHtml(t.pctAll)}</td><td class="num">${fmtMoney(t.exp)}</td><td class="num">${fmtMoney(t.rest)}</td></tr>`
       : `<tr><td colspan="${CP_COLUMNS.length}" class="empty" style="padding:40px;">Bu ay üçün plan və hesabat yoxdur</td></tr>`}</tbody></table></div></div>
-    <div class="muted" style="font-size:12px;margin:8px 2px;line-height:1.5;">Plan — «Cari ay təhsilat planı» qaydası ilə (müqavilənin hazırkı təhsilatçısı, bağlı müqavilələr xaric). Yığılıb — təhsilatçının bu ay yazdığı gündəlik hesabatlardakı «Təhsilat məbləği». İcra % (cari ay) = yığılıb ÷ cari ayda yığmalı (keçmiş borcdan yığılan da sayıldığı üçün 100%-i keçə bilər); İcra % (ümumi) = yığılıb ÷ cəmi plan.</div>`;
+    <div class="muted" style="font-size:12px;margin:8px 2px;line-height:1.5;">Plan — «Cari ay təhsilat planı» qaydası ilə (müqavilənin hazırkı təhsilatçısı, bağlı müqavilələr xaric). Yığılıb — tarixi dövrə düşən gündəlik hesabatlardakı «Təhsilat məbləği». «Cari ayda yığmalı» — son günü dövrə düşən taksitlər (taksitin son günü — ayın son günü). İcra % (cari ay) = yığılıb ÷ cari ayda yığmalı (keçmiş borcdan yığılan da sayıldığı üçün 100%-i keçə bilər); İcra % (ümumi) = yığılıb ÷ cəmi plan.</div>`;
 }
 function renderCollectorPlanTab(){
   setContent(`
-    <div class="topbar"><div><h1>Təhsilatçı hesabatları</h1><div class="sub">Təhsilatçılar üzrə cari ayın planı, yığımı və icra faizi</div></div>
+    <div class="topbar"><div><h1>Təhsilatçı hesabatları</h1><div class="sub">Təhsilatçılar üzrə seçilmiş dövrün (hesabat ayı və ya tarix intervalı) planı, yığımı və icra faizi</div></div>
       <div style="display:flex;gap:8px;">${canExtra('export')?`<button class="btn btn-primary" id="export-btn" data-action="export-report" data-report="collector-plan" disabled>Excelə yüklə</button>`:''}</div></div>
     ${crTabsHtml()}
+    <div class="card" style="padding:16px 18px;margin-bottom:14px;">
+      <div class="filters">${planPeriodFieldsHtml('cpfilter', cpFilters)}</div>
+      ${reportFilterButtonsHtml('collector-plan','cp-reset')}
+    </div>
+    ${reportDirtyHtml('collector-plan')}
     <div id="cp-summary" class="muted" style="font-size:13px;margin:0 2px 10px;"></div>
     <div id="cp-body"></div>`);
   refreshCollectorPlan();
@@ -3410,9 +3421,44 @@ function renderReportDebtorSales(){
    Sətirlər serverdən (report-api.php?report=monthly-plan): yalnız CARİ ay, əhatə serverdə. Plan = keçmiş gecikmə + bu ayın taksiti
    (ayın 1-dəki vəziyyətlə); Yığılıb = bu ayın ödənişləri; təhsilatçı = müqavilənin hazırkı təhsilatçısı. «Axtar» qaydası. */
 const MP_PAGE_SIZE=50;
+/* ---- Plan dövrü (Cari ay planı və «Təhsilatçılar üzrə»; QAYDALAR 41): hesabat ayı (pid; boş = cari açıq ay) və ya tarix intervalı.
+   Hesablama serverdədir (report-api.php → mp_period); brauzer yalnız seçimi göndərir. */
+function planPeriodDefaults(){ const t=bakuDateIso(), ms=t.slice(0,8)+'01'; const e=new Date(Date.UTC(+t.slice(0,4), +t.slice(5,7), 0)).toISOString().slice(0,10); return {pmode:'ay', pid:'', from:ms, to:e}; }
+function planPeriodFieldsHtml(attr, f){
+  const o=(v,l,sel)=>`<option value="${esc(v)}"${sel===v?' selected':''}>${esc(l)}</option>`;
+  const list=(periodsData.periods||[]).slice().reverse();
+  const open=list.find(p=>p.status==='acik');
+  const selPid=f.pid||(open?open.id:'');
+  const iv=f.pmode==='interval';
+  return `<div class="field"><label>Dövr</label><select data-${attr}="pmode">${o('ay','Hesabat ayı',f.pmode)}${o('interval','Tarix intervalı',f.pmode)}</select></div>
+    <div class="field" id="${attr}-ay"${iv?' style="display:none;"':''}><label>Hesabat ayı</label>${list.length
+      ?`<select data-${attr}="pid">${list.map(p=>o(p.id,p.ad+(p.status==='acik'?' (cari)':''),selPid)).join('')}</select>`
+      :`<input type="text" value="Cari təqvim ayı (hesabat ayı yoxdur)" disabled>`}</div>
+    <div class="field" id="${attr}-from"${iv?'':' style="display:none;"'}><label>Tarixdən</label><input type="date" data-${attr}="from" value="${esc(f.from)}"></div>
+    <div class="field" id="${attr}-to"${iv?'':' style="display:none;"'}><label>Tarixədək</label><input type="date" data-${attr}="to" value="${esc(f.to)}"></div>`;
+}
+function planPeriodToggle(attr, mode){
+  const iv=mode==='interval';
+  const a=document.getElementById(attr+'-ay'), fr=document.getElementById(attr+'-from'), to=document.getElementById(attr+'-to');
+  if(a) a.style.display=iv?'none':''; if(fr) fr.style.display=iv?'':'none'; if(to) to.style.display=iv?'':'none';
+}
+// Brauzer yoxlaması (rahatlıq üçün; əsl yoxlama serverdədir): interval məcburi tarixlər, ən çox 12 ay
+function planPeriodError(f){
+  if(f.pmode!=='interval') return '';
+  if(!f.from || !f.to) return 'Hər iki tarixi seçin.';
+  if(f.from>f.to) return 'Başlanğıc tarixi son tarixdən böyük ola bilməz.';
+  const l=new Date(f.from+'T00:00:00Z'); l.setUTCMonth(l.getUTCMonth()+12); l.setUTCDate(l.getUTCDate()-1);
+  if(f.to>l.toISOString().slice(0,10)) return 'İnterval ən çox 12 ay ola bilər.';
+  return '';
+}
+function planPeriodQuery(f){
+  return f.pmode==='interval' ? 'pmode=interval&from='+encodeURIComponent(f.from)+'&to='+encodeURIComponent(f.to) : (f.pid?'pid='+encodeURIComponent(f.pid):'');
+}
+function planPeriodText(per){ return per?(per.mode==='interval'?'Interval: ':'')+per.label+(per.mode==='interval'?'':' ('+fmtDate(per.from)+' – '+fmtDate(per.to)+')'):''; }
+
 let mpFilters={};
-let mpR={tab:'summary', applied:null, rows:[], month:'', loading:false, err:'', req:0};
-function resetMpFilters(){ mpFilters={tehsilatci:'', mehkeme:'', planOnly:''}; }
+let mpR={tab:'summary', applied:null, rows:[], month:'', period:null, loading:false, err:'', req:0};
+function resetMpFilters(){ mpFilters=Object.assign({tehsilatci:'', mehkeme:'', planOnly:''}, planPeriodDefaults()); }
 resetMpFilters();
 const MP_MONTHS=['Yanvar','Fevral','Mart','Aprel','May','İyun','İyul','Avqust','Sentyabr','Oktyabr','Noyabr','Dekabr'];
 function mpMonthLabel(ym){ ym=ym||bakuDateIso().slice(0,7); return MP_MONTHS[Number(ym.slice(5,7))-1]+' '+ym.slice(0,4); }
@@ -3440,7 +3486,7 @@ const MP_SUMMARY_COLUMNS=[
   {th:'<th>Təhsilatçı</th>', xl:'Təhsilatçı', type:'text', width:34, td:r=>`<td>${esc(r.name)}</td>`, val:r=>r.name},
   {th:'<th class="num">Müqavilə</th>', xl:'Müqavilə sayı', type:'int', width:12, td:r=>`<td class="num">${r.cnt}</td>`, val:r=>r.cnt},
   {th:'<th class="num">Keçmiş<br>gecikmə</th>', xl:'Keçmiş gecikmə', type:'money', width:16, td:r=>`<td class="num">${fmtMoney(r.arrears)}</td>`, val:r=>r.arrears},
-  {th:'<th class="num">Bu ayın<br>taksiti</th>', xl:'Bu ayın taksiti', type:'money', width:16, td:r=>`<td class="num">${fmtMoney(r.cur)}</td>`, val:r=>r.cur},
+  {th:'<th class="num">Dövrün<br>taksiti</th>', xl:'Dövrün taksiti', type:'money', width:16, td:r=>`<td class="num">${fmtMoney(r.cur)}</td>`, val:r=>r.cur},
   {th:'<th class="num">Plan</th>', xl:'Plan', type:'money', width:16, td:r=>`<td class="num"><strong>${fmtMoney(r.plan)}</strong></td>`, val:r=>r.plan},
   {th:'<th class="num">Yığılıb</th>', xl:'Yığılıb', type:'money', width:16, td:r=>`<td class="num">${fmtMoney(r.coll)}</td>`, val:r=>r.coll},
   {th:'<th class="num">Qalıq</th>', xl:'Qalıq', type:'money', width:16, td:r=>`<td class="num"${r.rest>0.009?' style="color:var(--red);"':''}>${fmtMoney(r.rest)}</td>`, val:r=>r.rest},
@@ -3456,7 +3502,7 @@ const MP_DETAIL_COLUMNS=[
   {th:'<th class="num">Aylıq<br>taksit</th>', xl:'Aylıq taksit', type:'money', width:14, td:r=>`<td class="num">${fmtMoney(r.monthly)}</td>`, val:r=>r.monthly},
   {th:'<th class="num">Gecikən<br>ay</th>', xl:'Gecikən ay', type:'int', width:10, td:r=>`<td class="num">${r.months||''}</td>`, val:r=>r.months},
   {th:'<th class="num">Keçmiş<br>gecikmə</th>', xl:'Keçmiş gecikmə', type:'money', width:15, td:r=>`<td class="num">${fmtMoney(r.arrears)}</td>`, val:r=>r.arrears},
-  {th:'<th class="num">Bu ayın<br>taksiti</th>', xl:'Bu ayın taksiti', type:'money', width:15, td:r=>`<td class="num">${fmtMoney(r.cur)}</td>`, val:r=>r.cur},
+  {th:'<th class="num">Dövrün<br>taksiti</th>', xl:'Dövrün taksiti', type:'money', width:15, td:r=>`<td class="num">${fmtMoney(r.cur)}</td>`, val:r=>r.cur},
   {th:'<th class="num">Plan</th>', xl:'Plan', type:'money', width:15, td:r=>`<td class="num"><strong>${fmtMoney(r.plan)}</strong></td>`, val:r=>r.plan},
   {th:'<th class="num">Yığılıb</th>', xl:'Yığılıb', type:'money', width:15, td:r=>`<td class="num">${fmtMoney(r.coll)}</td>`, val:r=>r.coll},
   {th:'<th class="num">Qalıq</th>', xl:'Qalıq', type:'money', width:15, td:r=>`<td class="num"${r.rest>0.009?' style="color:var(--red);"':''}>${fmtMoney(r.rest)}</td>`, val:r=>r.rest},
@@ -3466,22 +3512,25 @@ const MP_DETAIL_COLUMNS=[
 const MP_DETAIL_SCREEN_COLUMNS=MP_DETAIL_COLUMNS.filter(c=>c.td);   // ekranda telefon müştəri xanasının içindədir
 function mpFilterDescription(f){
   f=f||mpR.applied||mpFilters;
-  const out=[{l:'Ay',v:mpMonthLabel(mpR.month||undefined)}];
+  const out=[{l:'Dövr',v:mpR.period?planPeriodText(mpR.period):mpMonthLabel(mpR.month||undefined)}];
   out.push({l:'Təhsilatçı',v:f.tehsilatci?collCollectorName(f.tehsilatci==='__none__'?'':f.tehsilatci):'Bütün təhsilatçılar'});
   out.push({l:'Məhkəməlik',v:f.mehkeme==='1'?'Yalnız məhkəməlik':(f.mehkeme==='0'?'Məhkəməlik xaric':'Daxildir')});
-  out.push({l:'Sətirlər',v:f.planOnly==='1'?'Yalnız planı olanlar':'Planı və ya bu ay ödənişi olanlar'});
+  out.push({l:'Sətirlər',v:f.planOnly==='1'?'Yalnız planı olanlar':'Planı və ya dövrdə ödənişi olanlar'});
   return out;
 }
 async function searchMonthlyPlan(){
+  const pe=planPeriodError(mpFilters);
+  if(pe){ mpR.err=pe; mpR.applied=null; refreshMp(); return; }
   mpR.applied=JSON.parse(JSON.stringify(mpFilters));
-  const qs=Object.entries(mpR.applied).filter(([k,v])=>v!=='').map(([k,v])=>k+'='+encodeURIComponent(v)).join('&');
+  const PK=['pmode','pid','from','to'];
+  const qs=[...Object.entries(mpR.applied).filter(([k,v])=>v!=='' && !PK.includes(k)).map(([k,v])=>k+'='+encodeURIComponent(v)), planPeriodQuery(mpR.applied)].filter(Boolean).join('&');
   const my=++mpR.req; mpR.loading=true; mpR.err=''; pageNum['report-monthly-plan']=1; refreshMp();
   try{
     const r=await fetch('report-api.php?report=monthly-plan'+(qs?'&'+qs:''));
     if(!r.ok) throw new Error(await readErr(r,'Server cavabı: '+r.status));
     const j=await r.json();
     if(my!==mpR.req) return;
-    mpR.month=j.month||''; 
+    mpR.month=j.month||''; mpR.period=j.period||null;
     mpR.rows=(j.rows||[]).map(mpDecorate).sort((a,b)=>(a.col?0:1)-(b.col?0:1) || a.colName.localeCompare(b.colName,'az') || b.rest-a.rest || String(a.nomre).localeCompare(String(b.nomre),'az'));
   }catch(err){ if(my!==mpR.req) return; mpR.rows=[]; mpR.err='Məlumat yüklənmədi: '+err.message; mpR.applied=null; }
   finally{ if(my===mpR.req) mpR.loading=false; }
@@ -3498,7 +3547,7 @@ function refreshMp(){
   if(!mpR.applied){ sumEl.innerHTML=''; box.innerHTML=`<div class="card muted" style="padding:40px;text-align:center;">${REPORT_PROMPT}</div>`; return; }
   if(mpR.loading){ sumEl.innerHTML=''; box.innerHTML=`<div class="card muted" style="padding:40px;text-align:center;">Hesablanır…</div>`; return; }
   const t=mpTotals(rows);
-  sumEl.innerHTML=`${esc(mpMonthLabel(mpR.month))} &nbsp;·&nbsp; <strong>${t.cnt}</strong> müqavilə &nbsp;·&nbsp; Plan: <strong>${fmtMoney(t.plan)}</strong> (keçmiş gecikmə ${fmtMoney(t.arrears)} + bu ayın taksiti ${fmtMoney(t.cur)}) &nbsp;·&nbsp; Yığılıb: <strong>${fmtMoney(t.coll)}</strong> &nbsp;·&nbsp; Qalıq: <strong>${fmtMoney(t.rest)}</strong> &nbsp;·&nbsp; İcra: <strong>${t.pct==null?'—':String(t.pct).replace('.',',')+'%'}</strong>`;
+  sumEl.innerHTML=`<span id="mp-period">${esc(mpR.period?planPeriodText(mpR.period):mpMonthLabel(mpR.month))}</span> &nbsp;·&nbsp; <strong>${t.cnt}</strong> müqavilə &nbsp;·&nbsp; Plan: <strong>${fmtMoney(t.plan)}</strong> (keçmiş gecikmə ${fmtMoney(t.arrears)} + dövrün taksiti ${fmtMoney(t.cur)}) &nbsp;·&nbsp; Yığılıb: <strong>${fmtMoney(t.coll)}</strong> &nbsp;·&nbsp; Qalıq: <strong>${fmtMoney(t.rest)}</strong> &nbsp;·&nbsp; İcra: <strong>${t.pct==null?'—':String(t.pct).replace('.',',')+'%'}</strong>`;
   if(mpR.tab==='summary'){
     const sum=mpSummaryRows(rows);
     const body=sum.length
@@ -3519,7 +3568,7 @@ function refreshMp(){
     <div id="pagination-report-monthly-plan" style="padding:0 14px 14px;">${paginationHtml('report-monthly-plan',totalPages,total)}</div></div>`;
 }
 function renderReportMonthlyPlan(){
-  mpR.applied=null; mpR.rows=[]; mpR.err=''; mpR.loading=false; mpR.req++; mpR.month='';
+  mpR.applied=null; mpR.rows=[]; mpR.err=''; mpR.loading=false; mpR.req++; mpR.month=''; mpR.period=null;
   const f=mpFilters;
   const sorted=state.collectors.slice().sort((a,b)=>fullName(a).localeCompare(fullName(b),'az'));
   const o=(v,label,sel)=>`<option value="${v}"${sel===v?' selected':''}>${esc(label)}</option>`;
@@ -3527,7 +3576,7 @@ function renderReportMonthlyPlan(){
   const tab=(id,label)=>`<button type="button" class="tab${mpR.tab===id?' active':''}" data-action="mp-tab" data-tab="${id}">${label}</button>`;
   setContent(`
     <div class="topbar">
-      <div><h1>Cari ay təhsilat planı</h1><div class="sub">Bu ay təhsil edilməli məbləğ (keçmiş gecikmə + bu ayın taksiti), yığılan və qalıq — təhsilatçılar üzrə</div></div>
+      <div><h1>Cari ay təhsilat planı</h1><div class="sub">Seçilmiş dövrdə (hesabat ayı və ya tarix intervalı) təhsil edilməli məbləğ (keçmiş gecikmə + dövrün taksiti), yığılan və qalıq — təhsilatçılar üzrə. Taksitin son günü — ayın son günü</div></div>
       <div style="display:flex;gap:8px;">
         ${canExtra('export')?`<button class="btn btn-primary" id="export-btn" data-action="export-report" data-report="monthly-plan" disabled>Excelə yüklə</button>`:''}
         <button class="btn btn-ghost" data-action="nav" data-screen="reports">← Hesabatlar</button>
@@ -3535,7 +3584,7 @@ function renderReportMonthlyPlan(){
     </div>
     <div class="card" style="padding:16px 18px;margin-bottom:14px;">
       <div class="filters">
-        <div class="field"><label>Ay</label><input type="text" value="${esc(mpMonthLabel())}" disabled></div>
+        ${planPeriodFieldsHtml('mpfilter', f)}
         <div class="field"><label>Təhsilatçı</label><select data-mpfilter="tehsilatci">${colOpts}</select></div>
         <div class="field"><label>Məhkəməlik</label><select data-mpfilter="mehkeme">${o('','Daxildir',f.mehkeme)}${o('1','Yalnız məhkəməlik',f.mehkeme)}${o('0','Məhkəməlik xaric',f.mehkeme)}</select></div>
         <div class="field"><label>Sətirlər</label><select data-mpfilter="planOnly">${o('','Plan və ya ödəniş',f.planOnly)}${o('1','Yalnız planı olanlar',f.planOnly)}</select></div>
@@ -4781,7 +4830,7 @@ const REPORT_EXPORTS={
     title:'Cari ay təhsilat planı', file:'Cari_ay_tehsilat_plani',
     rows:()=>mpResultRows(),
     filters:()=>mpFilterDescription(),
-    totals:(rows)=>{ const t=mpTotals(rows); return [['Keçmiş gecikmə',t.arrears],['Bu ayın taksiti',t.cur],['Plan',t.plan],['Yığılıb',t.coll],['Qalıq',t.rest],['İcra %',t.pct==null?0:t.pct]]; },
+    totals:(rows)=>{ const t=mpTotals(rows); return [['Keçmiş gecikmə',t.arrears],['Dövrün taksiti',t.cur],['Plan',t.plan],['Yığılıb',t.coll],['Qalıq',t.rest],['İcra %',t.pct==null?0:t.pct]]; },
     sheets:(rows)=>{
       const sum=mpSummaryRows(rows), t=mpTotals(rows);
       return [
@@ -4820,6 +4869,7 @@ const REPORT_SEARCH={
   'collector-reports':{filters:()=>crFilters, applied:()=>crApplied, search:searchCollectorReports},
   'debtor-sales':{filters:()=>dsFilters, applied:()=>dsR.applied, search:searchDebtorSales},
   'monthly-plan':{filters:()=>mpFilters, applied:()=>mpR.applied, search:searchMonthlyPlan},
+  'collector-plan':{filters:()=>cpFilters, applied:()=>cpR.applied, search:loadCollectorPlan},
   'debt-payments':{filters:()=>dpFilters, applied:()=>dpR.applied, search:searchDebtPayments},
   'calls-overdue':{filters:()=>clOF, applied:()=>clR.overdue.applied, search:()=>clSearch('overdue')},
   'calls-history':{filters:()=>clHF, applied:()=>clR.history.applied, search:()=>clSearch('history')},
@@ -5479,6 +5529,7 @@ document.addEventListener('click', async (e)=>{
   if(action==='dp-tab'){ dpR.tab=btn.dataset.tab==='detail'?'detail':'summary'; pageNum['report-debt-payments']=1;
     document.querySelectorAll('.tabs .tab').forEach(t=>t.classList.toggle('active', t.dataset.tab===dpR.tab)); refreshDp(); return; }
   if(action==='mp-reset'){ resetMpFilters(); renderReportMonthlyPlan(); return; }
+  if(action==='cp-reset'){ resetCpFilters(); renderCollectorPlanTab(); return; }
   if(action==='mp-tab'){ mpR.tab=btn.dataset.tab==='detail'?'detail':'summary'; pageNum['report-monthly-plan']=1;
     document.querySelectorAll('.tabs .tab').forEach(t=>t.classList.toggle('active', t.dataset.tab===mpR.tab)); refreshMp(); return; }
   if(action==='cr-tab'){ crTab=['filter','plan'].includes(btn.dataset.tab)?btn.dataset.tab:'list'; renderCollectorReports(); return; }
@@ -5563,7 +5614,8 @@ document.addEventListener('change', (e)=>{
   if(ds.cfilter){ collFilters[ds.cfilter]=t.value; updateReportDirty('collections'); return; }
   if(ds.mselOpt==='collector'){ const v=t.value, sel=collFilters.collector.filter(x=>x!==v); if(t.checked) sel.push(v); collFilters.collector=sel; collMselSync(); return; }
   if(ds.dsfilter){ dsFilters[ds.dsfilter]=t.value; updateReportDirty('debtor-sales'); return; }
-  if(ds.mpfilter){ mpFilters[ds.mpfilter]=t.value; updateReportDirty('monthly-plan'); return; }
+  if(ds.mpfilter){ mpFilters[ds.mpfilter]=t.value; if(ds.mpfilter==='pmode') planPeriodToggle('mpfilter', t.value); updateReportDirty('monthly-plan'); return; }
+  if(ds.cpfilter){ cpFilters[ds.cpfilter]=t.value; if(ds.cpfilter==='pmode') planPeriodToggle('cpfilter', t.value); updateReportDirty('collector-plan'); return; }
   if(ds.dpfilter){ dpFilters[ds.dpfilter]=t.value; updateReportDirty('debt-payments'); return; }
   if(ds.clofilter){ clOF[ds.clofilter]=t.value; updateReportDirty('calls-overdue'); return; }
   if(ds.clhfilter){ clHF[ds.clhfilter]=t.value; updateReportDirty('calls-history'); return; }
@@ -5591,7 +5643,7 @@ document.addEventListener('click', (e)=>{
 document.addEventListener('keydown', (e)=>{
   if(e.key!=='Enter') return;
   const ds=(e.target && e.target.dataset)||{};
-  const key=ds.ofilter!==undefined?'overdue':(ds.cfilter!==undefined?'collections':(ds.csfilter!==undefined?'contracts':(ds.crfilter!==undefined?'collector-reports':(ds.dsfilter!==undefined?'debtor-sales':(ds.mpfilter!==undefined?'monthly-plan':(ds.dpfilter!==undefined?'debt-payments':(ds.clofilter!==undefined?'calls-overdue':(ds.clhfilter!==undefined?'calls-history':(ds.rcfilter!==undefined?'report-calls':(ds.bcfilter!==undefined?'closing':(ds.enfilter!==undefined?'discounts':null)))))))))));
+  const key=ds.ofilter!==undefined?'overdue':(ds.cfilter!==undefined?'collections':(ds.csfilter!==undefined?'contracts':(ds.crfilter!==undefined?'collector-reports':(ds.dsfilter!==undefined?'debtor-sales':(ds.mpfilter!==undefined?'monthly-plan':(ds.dpfilter!==undefined?'debt-payments':(ds.clofilter!==undefined?'calls-overdue':(ds.clhfilter!==undefined?'calls-history':(ds.rcfilter!==undefined?'report-calls':(ds.bcfilter!==undefined?'closing':(ds.enfilter!==undefined?'discounts':(ds.cpfilter!==undefined?'collector-plan':null))))))))))));
   if(!key) return;
   e.preventDefault();
   if(ds.dpfilter!==undefined) dpFilters[ds.dpfilter]=e.target.value;
@@ -5600,6 +5652,8 @@ document.addEventListener('keydown', (e)=>{
   if(ds.rcfilter!==undefined) rcFilters[ds.rcfilter]=e.target.value;
   if(ds.bcfilter!==undefined) bcFilters[ds.bcfilter]=e.target.value;
   if(ds.enfilter!==undefined) enFilters[ds.enfilter]=e.target.value;
+  if(ds.mpfilter!==undefined) mpFilters[ds.mpfilter]=e.target.value;
+  if(ds.cpfilter!==undefined) cpFilters[ds.cpfilter]=e.target.value;
   if(ds.cfilter!==undefined) collFilters[ds.cfilter]=e.target.value;   // tarix sahəsi "change" verməmiş ola bilər
   if(ds.csfilter!==undefined && e.target.type!=='checkbox' && e.target.type!=='radio') csFilters[ds.csfilter]=e.target.value;
   const b=document.getElementById('report-search-'+key);

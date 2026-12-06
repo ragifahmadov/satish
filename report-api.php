@@ -387,16 +387,52 @@ if ($report === 'debtor-sales') {
    Məhkəməlik defolt daxildir. Hamısı əhatə daxilində (authz_contract_scope). */
 // Cari ayın planı — müqavilə üzrə (Cari ay planı hesabatı və «Təhsilatçılar üzrə» tabı EYNİ hesabdan istifadə edir).
 // $teh: '' — hamısı, '__none__' — təhsilatçısız, uuid — həmin təhsilatçı. Əhatə + «Bağlı xaric». Hər sətir: xam sətir + hesablanmış sahələr.
-function mp_contract_plans($pdo, $ctx, $teh, $today) {
-    $ms = substr($today, 0, 8) . '01';
-    $prevEnd = (new DateTime($ms))->modify('-1 day')->format('Y-m-d');
+/* ---------- Plan dövrü (Cari ay planı və «Təhsilatçılar üzrə»; QAYDALAR 41) ----------
+   GET: pmode=interval&from=&to=  — tarix intervalı (ən çox 12 ay); yoxsa hesabat ayı: pid= (boş — cari açıq ay).
+   Açıq hesabat ayının sonu = başlanğıc + 1 ay − 1 gün. Hesabat ayı yoxdursa — cari təqvim ayı. */
+function mp_period($pdo) {
+    $mode = (string) ($_GET['pmode'] ?? '');
+    $plus = function ($d) { return (new DateTime($d))->modify('+1 month')->modify('-1 day')->format('Y-m-d'); };
+    if ($mode === 'interval') {
+        $from = report_date_param('from'); $to = report_date_param('to');
+        if ($from > $to) { fail(400, 'Başlanğıc tarixi son tarixdən böyük ola bilməz.'); }
+        $lim = (new DateTime($from))->modify('+12 months')->modify('-1 day')->format('Y-m-d');
+        if ($to > $lim) { fail(400, 'İnterval ən çox 12 ay ola bilər (' . period_fmt($from) . ' – ' . period_fmt($lim) . ').'); }
+        return ['mode' => 'interval', 'pid' => '', 'from' => $from, 'to' => $to, 'label' => period_fmt($from) . ' – ' . period_fmt($to), 'open' => false];
+    }
+    if ($mode !== '' && $mode !== 'ay') { fail(400, 'Dövr rejimi düzgün deyil'); }
+    $pid = (string) ($_GET['pid'] ?? '');
+    $all = periods_all($pdo);
+    $p = null;
+    foreach ($all as $x) { if ($pid !== '' ? $x['id'] === $pid : $x['status'] === 'acik') { $p = $x; break; } }
+    if ($pid !== '' && !$p) { fail(400, 'Hesabat ayı tapılmadı.'); }
+    if ($p) {
+        $open = $p['status'] === 'acik';
+        return ['mode' => 'ay', 'pid' => $p['id'], 'from' => (string) $p['baslama'], 'to' => $open ? $plus((string) $p['baslama']) : (string) $p['son'],
+            'label' => $p['ad'], 'open' => $open];
+    }
+    $ms = substr(baku_today(), 0, 8) . '01';   // hesabat ayı yoxdur — cari təqvim ayı
+    return ['mode' => 'ay', 'pid' => '', 'from' => $ms, 'to' => $plus($ms), 'label' => PERIOD_MONTHS[(int) substr($ms, 5, 2) - 1] . ' ' . substr($ms, 0, 4), 'open' => true];
+}
+
+// Dövr üzrə plan (müqavilə sətirləri). Taksitin son günü = ayın son günü:
+//   gecikmə — son günü $from-dan ƏVVƏL olan taksitlər − $from-dək ödənilən; cari — son günü [$from, $to] içində olan taksitlər;
+//   plan = gecikmə + cari (qalıq borcdan çox deyil); dövrdəki endirim planı azaldır (əvvəl gecikmədən); yığılıb — dövrdəki ödənişlər
+//   (qaytarma və endirim xaric). Bağlı müqavilə yalnız $from-dan ƏVVƏL bağlanıbsa çıxarılır (dövrdə / sonra bağlananlar qalır).
+function mp_contract_plans($pdo, $ctx, $teh, $from, $to) {
+    $prevEnd = (new DateTime(substr($from, 0, 8) . '01'))->modify('-1 day')->format('Y-m-d');            // gecikmə: bu tarixədək başlayan aylar
+    $toEnd = (new DateTime(substr($to, 0, 8) . '01'))->modify('+1 month')->modify('-1 day')->format('Y-m-d');
+    $dueTo = $to === $toEnd ? $to : (new DateTime(substr($to, 0, 8) . '01'))->modify('-1 day')->format('Y-m-d');   // ayı $to-da bitən taksitlər
     [$cSql, $params] = authz_contract_scope($ctx, 'c', 'sc');
-    [$oSql, $oP] = contract_open_sql($pdo, 'c', 'op');   // Bağlı müqavilələr planda iştirak etmir
-    $where = [$cSql, $oSql];
-    $params += $oP;
+    $where = [$cSql];
+    $bid = contract_closed_id($pdo);
+    if ($bid !== '') {
+        $where[] = '(c.statusId IS NULL OR c.statusId <> :opbagli OR (c.statusTarix IS NOT NULL AND c.statusTarix >= :opfrom))';
+        $params[':opbagli'] = $bid; $params[':opfrom'] = $from;
+    }
     if ($teh === '__none__') { $where[] = "(c.currentCollectorId IS NULL OR c.currentCollectorId = '')"; }
     elseif ($teh !== '') { $where[] = 'c.currentCollectorId = :fcol'; $params[':fcol'] = $teh; }
-    $params[':ms1'] = $ms; $params[':ms2'] = $ms; $params[':ms3'] = $ms;
+    $params += [':ms1' => $from, ':ms2' => $from, ':ms3' => $from, ':me2' => $to, ':me3' => $to];
     $st = $pdo->prepare("SELECT c.id, c.nomre, c.tarix, c.meblag, c.ilkinOdenis, c.muddet, c.currentCollectorId, c.mehkemeQeydleri, c.statusId,
             cu.soyad, cu.ad, cu.ataAdi, cu.elaqeNomre1, cu.elaqeNomre2, cu.faktikiUnvan, cu.qeydiyyatUnvani,
             COALESCE(ps.before_, 0) AS paidBefore, COALESCE(ps.month_, 0) AS paidMonth, COALESCE(ps.discM, 0) AS discMonth, COALESCE(ps.ret, 0) AS ret, ps.lastPay
@@ -404,8 +440,8 @@ function mp_contract_plans($pdo, $ctx, $teh, $today) {
         LEFT JOIN customers cu ON cu.id = c.customerId
         LEFT JOIN (SELECT contractId,
                 SUM(CASE WHEN emeliyyatNovu <> 'Geri qaytarma' AND odemeTarixi < :ms1 THEN meblag ELSE 0 END) AS before_,
-                SUM(CASE WHEN emeliyyatNovu NOT IN ('Geri qaytarma', 'Endirim') AND odemeTarixi >= :ms2 THEN meblag ELSE 0 END) AS month_,   -- yığılan: endirim pul deyil (ayın 1-dək endirim isə before_-da borcu azaldır)
-                SUM(CASE WHEN emeliyyatNovu = 'Endirim' AND odemeTarixi >= :ms3 THEN meblag ELSE 0 END) AS discM,
+                SUM(CASE WHEN emeliyyatNovu NOT IN ('Geri qaytarma', 'Endirim') AND odemeTarixi >= :ms2 AND odemeTarixi <= :me2 THEN meblag ELSE 0 END) AS month_,   -- yığılan: endirim pul deyil
+                SUM(CASE WHEN emeliyyatNovu = 'Endirim' AND odemeTarixi >= :ms3 AND odemeTarixi <= :me3 THEN meblag ELSE 0 END) AS discM,
                 SUM(CASE WHEN emeliyyatNovu = 'Geri qaytarma' THEN -meblag ELSE 0 END) AS ret,
                 MAX(CASE WHEN emeliyyatNovu NOT IN ('Geri qaytarma', 'Endirim') AND meblag > 0 THEN odemeTarixi END) AS lastPay
             FROM payments GROUP BY contractId) ps ON ps.contractId = c.id
@@ -420,9 +456,9 @@ function mp_contract_plans($pdo, $ctx, $teh, $today) {
         $monthly = $m > 0 ? max(0, ($net - $ilkin) / $m) : 0;
         $before = (float) $r['paidBefore'];
         $debtStart = $net - $ilkin - $before;
-        $plan = max(0, min($monthly * schedule_due_count($r['tarix'], $m, $ms) - $before, $debtStart));
+        $plan = max(0, min($monthly * schedule_due_count($r['tarix'], $m, $dueTo) - $before, $debtStart));
         $arrears = max(0, min($monthly * schedule_due_count($r['tarix'], $m, $prevEnd) - $before, $plan));
-        // bu ayın endirimi pul deyil («yığılıb»a düşmür), amma yığılmalı məbləği azaldır: əvvəl gecikmədən, sonra cari aydan
+        // dövrün endirimi pul deyil («yığılıb»a düşmür), amma yığılmalı məbləği azaldır: əvvəl gecikmədən, sonra cari hissədən
         $disc = max(0, (float) $r['discMonth']);
         if ($disc > 0) { $arrears = max(0, $arrears - $disc); $plan = max(0, $plan - $disc); }
         $r['_monthly'] = $monthly;
@@ -442,9 +478,10 @@ if ($report === 'monthly-plan') {
     if (!in_array($court, ['', '0', '1'], true)) { fail(400, 'Seçim düzgün deyil (mehkeme)'); }
     $planOnly = ($g('planOnly') === '1');
     $today = baku_today();
+    $per = mp_period($pdo);
 
     $rows = [];
-    foreach (mp_contract_plans($pdo, $ctx, $teh, $today) as $r) {
+    foreach (mp_contract_plans($pdo, $ctx, $teh, $per['from'], $per['to']) as $r) {
         $mq = json_decode((string) $r['mehkemeQeydleri'], true);
         $isCourt = is_array($mq) && count($mq) > 0;
         if ($court === '1' && !$isCourt) continue;
@@ -466,25 +503,25 @@ if ($report === 'monthly-plan') {
         ];
     }
     header('Server-Timing: total;dur=' . round((microtime(true) - $t0) * 1000, 1));
-    echo json_encode(['rows' => $rows, 'month' => substr($today, 0, 7), 'today' => $today], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+    echo json_encode(['rows' => $rows, 'month' => substr($per['from'], 0, 7), 'today' => $today, 'period' => $per], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
     exit;
 }
 
 /* ---------- Təhsilatçılar üzrə (Təhsilatçı hesabatları ekranının tabı) ----------
-   Yalnız CARİ ay. Hüquq: «Təhsilatçı hesabatları» → Baxış. Təhsilatçı üzrə:
+   Dövr — Cari ay planı ilə eyni seçim (mp_period: hesabat ayı və ya interval). Hüquq: «Təhsilatçı hesabatları» → Baxış. Təhsilatçı üzrə:
      Keçmişdən qalan borc / Cari ayda yığmalı / Cəmi plan — Cari ay planı hesabatının qaydası (mp_contract_plans; əhatə + Bağlı xaric;
        müqavilənin hazırkı təhsilatçısı);
-     Yığılıb — təhsilatçının bu ay yazdığı gündəlik hesabatlarda «Təhsilat məbləği» cəmi (collector_reports — əhatəsiz, əvvəlki kimi);
-     Xərclər — bu ayın benzin + digər xərcləri. Faizləri brauzer hesablayır. */
+     Yığılıb — tarixi dövrə düşən gündəlik hesabatlarda «Təhsilat məbləği» cəmi (collector_reports — əhatəsiz, əvvəlki kimi);
+     Xərclər — dövrün benzin + digər xərcləri. Faizləri brauzer hesablayır. */
 if ($report === 'collector-plan') {
     $today = baku_today();
-    $ms = substr($today, 0, 8) . '01';
+    $per = mp_period($pdo);
     $by = [];
     $get = function ($col) use (&$by) {
         if (!isset($by[$col])) $by[$col] = ['col' => $col, 'arrears' => 0.0, 'cur' => 0.0, 'plan' => 0.0, 'contracts' => 0, 'coll' => 0.0, 'exp' => 0.0, 'reports' => 0];
         return $col;
     };
-    foreach (mp_contract_plans($pdo, $ctx, '', $today) as $r) {
+    foreach (mp_contract_plans($pdo, $ctx, '', $per['from'], $per['to']) as $r) {
         if ($r['_plan'] < 0.01) continue;
         $k = $get((string) ($r['currentCollectorId'] ?? ''));
         $by[$k]['arrears'] += $r['_arrears'];
@@ -494,7 +531,7 @@ if ($report === 'collector-plan') {
     }
     $st = $pdo->prepare("SELECT collectorId, SUM(tehsilatMeblegi) AS t, SUM(benzinXerci) AS b, SUM(digerXerc) AS d, COUNT(*) AS n
         FROM collector_reports WHERE tarix >= :ms AND tarix <= :td GROUP BY collectorId");
-    $st->execute([':ms' => $ms, ':td' => $today]);
+    $st->execute([':ms' => $per['from'], ':td' => $per['to']]);
     foreach ($st->fetchAll() as $r) {
         $k = $get((string) ($r['collectorId'] ?? ''));
         $by[$k]['coll'] += (float) $r['t'];
@@ -507,7 +544,7 @@ if ($report === 'collector-plan') {
         $rows[] = $x;
     }
     header('Server-Timing: total;dur=' . round((microtime(true) - $t0) * 1000, 1));
-    echo json_encode(['rows' => $rows, 'month' => substr($today, 0, 7), 'today' => $today], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+    echo json_encode(['rows' => $rows, 'month' => substr($per['from'], 0, 7), 'today' => $today, 'period' => $per], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
     exit;
 }
 

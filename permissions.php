@@ -207,13 +207,14 @@ function authz_build_ctx($sessionUser, $row) {
         $collectorId = $cRaw;
         $scope = ['mode' => 'selected', 'salespeople' => [], 'collectors' => [$collectorId], 'curators' => []];
     }
-    // Satıcıya bağlı istifadəçi (mobil satış): əhatə MƏCBURİDİR — yalnız satıcısı özü olan müqavilələr və sahə satışları.
-    // Təhsilatçı bağlantısı varsa satıcı bağlantısı nəzərə alınmır (ikisi birlikdə saxlanmır — users-api.php).
+    // Satıcıya bağlı istifadəçi (mobil satış): satışlar bu satıcının adına yazılır, sahə satışlarından yalnız öz satışlarını görür.
+    // Yalnız satıcıya bağlıdırsa müqavilə əhatəsi MƏCBURİDİR — satıcısı özü olan müqavilələr. Eyni istifadəçi həm təhsilatçıya,
+    // həm satıcıya bağlana bilər: onda müqavilə əhatəsi TƏHSİLATÇI qaydasıdır (mobil təhsilatın qaydaları dəyişmir).
     $salespersonId = null;
     $sRaw = (string) ($row['salespersonId'] ?? '');
-    if ($role !== 'admin' && $collectorId === null && preg_match('/^[0-9a-fA-F-]{36}$/', $sRaw)) {
+    if ($role !== 'admin' && preg_match('/^[0-9a-fA-F-]{36}$/', $sRaw)) {
         $salespersonId = $sRaw;
-        $scope = ['mode' => 'selected', 'salespeople' => [$salespersonId], 'collectors' => [], 'curators' => []];
+        if ($collectorId === null) $scope = ['mode' => 'selected', 'salespeople' => [$salespersonId], 'collectors' => [], 'curators' => []];
     }
     return [
         'id' => $sessionUser['id'] ?? ($row['id'] ?? null),
@@ -333,9 +334,10 @@ function authz_contract_scope($ctx, $alias, $prefix) {
     return ['(' . implode(' OR ', $parts) . ')', $params];
 }
 
-// Sahə satışları (field_sales) əhatəsi: məhdudiyyətsiz — hamısı; əks halda yalnız əhatədəki SATICILARIN satışları
-// (sahə satışında təhsilatçı/kurator hələ yoxdur). $alias — field_sales ləqəbi. Qaytarır [sql, params].
+// Sahə satışları (field_sales) əhatəsi: satıcıya bağlı istifadəçi — yalnız öz satıcısının satışları; məhdudiyyətsiz — hamısı;
+// əks halda yalnız əhatədəki SATICILARIN satışları (sahə satışında təhsilatçı/kurator hələ yoxdur). $alias — field_sales ləqəbi.
 function authz_field_sale_scope($ctx, $alias, $prefix) {
+    if (!empty($ctx['salespersonId'])) return [$alias . '.salespersonId = :' . $prefix . 'me', [':' . $prefix . 'me' => $ctx['salespersonId']]];
     if (!authz_scoped($ctx)) return ['1=1', []];
     $ids = $ctx['scope']['salespeople'] ?? [];
     if (!$ids) return ['0=1', []];

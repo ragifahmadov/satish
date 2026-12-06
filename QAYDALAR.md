@@ -247,7 +247,9 @@ Bu fayl brauzerdən açılmır (`.htaccess`). Yeni ekran/hesabat/skript əlavə 
    $SCHEMA-da deyil, avtomatik yaranır; plan `claude/PLAN-SATIS-MOBIL.md`). Ekran `sales-mobile`: Baxış — ekran və FİN yoxlaması, Dəyişiklik —
    satışı yazmaq. Yazmaq üçün istifadəçi SATICIYA BAĞLI olmalıdır (`users.salespersonId`, «Səlahiyyətlər» → «Bağlı satıcı»): satıcı
    brauzerdən gəlmir, kontekstdən götürülür; bağlı istifadəçinin əhatəsi MƏCBURİDİR (yalnız öz satıcısı), girişdə birbaşa `satis.php`-yə
-   keçir; eyni istifadəçi həm təhsilatçıya, həm satıcıya bağlana bilməz. Sahələr: FİN (7 simvol), mobil nömrə (994 + mobil kod; `0XXXXXXXXX`
+   keçir. Eyni istifadəçi həm təhsilatçıya, həm satıcıya bağlana bilər: onda girişdə `tehsilat.php` açılır (başlıqda «Satış» keçidi,
+   `satis.php`-də «Təhsilat»), müqavilə əhatəsi TƏHSİLATÇI qaydasıdır (mobil təhsilat qaydaları dəyişmir), satışlar isə bağlı satıcının
+   adına yazılır; sahə satışlarından bağlı satıcı yalnız öz satışlarını görür (`authz_field_sale_scope`). Sahələr: FİN (7 simvol), mobil nömrə (994 + mobil kod; `0XXXXXXXXX`
    kimi saxlanır), satış > 0, xidmət/çatdırılma ≥ 0, vəsiqənin ÖN tərəfinin şəkli (JPEG/PNG ≤ 3 MB, brauzerdə ≤ 1600 px-ə kiçildilir) və
    konum (GPS) — MƏCBURİ; tarix — həmişə bu gün (Bakı); təsdiq ekranından sonra yazılır; `clientId` ilə təkrar yazılmır. FİN üzrə
    yoxlama (`op=lookup`) — bazadakı müştərinin adı, gecikmiş (qrafik) borcu, nömrə fərqi — YALNIZ xəbərdarlıq; bu, müqavilə əhatəsinə

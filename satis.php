@@ -1,6 +1,6 @@
 <?php
 // Mobil satış ekranı (satıcılar üçün; QAYDALAR 44): FİN, mobil nömrə, satış məbləği, xidmət/çatdırılma, vəsiqənin ön tərəfinin şəkli (kamera),
-// konum (GPS) → təsdiq ekranı → yazı (satis-api.php) → satış SMS-i. Yüngül səhifədir: ümumi siyahılar yüklənmir.
+// konum (GPS) → təsdiq ekranı. İstifadəçi həm təhsilatçıya bağlıdırsa başlıqda «Təhsilat» keçidi → yazı (satis-api.php) → satış SMS-i. Yüngül səhifədir: ümumi siyahılar yüklənmir.
 // Bütün yoxlamalar serverdə təkrarlanır; brauzer yalnız rahatlıq üçün yoxlayır.
 require_once __DIR__ . '/auth.php';
 require_login(false);
@@ -57,7 +57,7 @@ header('Content-Type: text/html; charset=utf-8');
 </style>
 </head>
 <body>
-<header><div><span class="who">Satış</span><b id="me"><?= htmlspecialchars($spName !== '' ? $spName : ($u['username'] ?? '')) ?></b></div><div style="display:flex;gap:8px;"><a href="sifre.php">Şifrə</a><a href="logout.php">Çıxış</a></div></header>
+<header><div><span class="who">Satış</span><b id="me"><?= htmlspecialchars($spName !== '' ? $spName : ($u['username'] ?? '')) ?></b></div><div style="display:flex;gap:8px;"><?php if (!empty($u['collectorId']) && authz_can($u, 'collector-mobile', 1)): ?><a href="tehsilat.php" id="to-coll">Təhsilat</a><?php endif; ?><a href="sifre.php">Şifrə</a><a href="logout.php">Çıxış</a></div></header>
 <?php if (!$canView): ?>
   <main><div class="err">Bu ekrana girişiniz yoxdur. Admin ilə əlaqə saxlayın.</div></main>
 </body></html>

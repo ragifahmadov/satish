@@ -321,10 +321,12 @@ $spX = '11111111-2222-4333-8444-555555555555';
 $spCtx = authz_build_ctx(['id' => 'selftest', 'username' => 'selftest'], ['role' => 'user', 'permissions' => json_encode(['screens' => ['sales-mobile' => 2]]), 'scope' => json_encode(['mode' => 'all']), 'salespersonId' => $spX]);
 t('Satış (mobil): ekran reyestrdə; satıcıya bağlı istifadəçinin əhatəsi MƏCBURİ — yalnız öz satıcısı', isset(perm_screens()['sales-mobile']) && $spCtx['salespersonId'] === $spX && $spCtx['scopeMode'] === 'selected' && $spCtx['scope']['salespeople'] === [$spX] && !$spCtx['scope']['collectors']);
 $bothCtx = authz_build_ctx(['id' => 'selftest', 'username' => 'selftest'], ['role' => 'user', 'permissions' => '{}', 'scope' => '{"mode":"all"}', 'collectorId' => $spX, 'salespersonId' => $spX]);
-t('Satış (mobil): təhsilatçı bağlantısı varsa satıcı bağlantısı nəzərə alınmır; admin bağlana bilməz', $bothCtx['salespersonId'] === null && $bothCtx['collectorId'] === $spX
+t('Satış (mobil): həm təhsilatçıya, həm satıcıya bağlı — ikisi də qalır, müqavilə əhatəsi təhsilatçı qaydası; admin bağlana bilməz', $bothCtx['salespersonId'] === $spX && $bothCtx['collectorId'] === $spX
+    && $bothCtx['scope']['collectors'] === [$spX] && !$bothCtx['scope']['salespeople']
     && authz_build_ctx(['id' => 'a'], ['role' => 'admin', 'salespersonId' => $spX])['salespersonId'] === null);
 [$fsq, $fsp] = authz_field_sale_scope($spCtx, 'fs', 'x');
-t('Satış (mobil): sahə satışı əhatəsi — satıcı üzrə; məhdudiyyətsiz — hamısı; satıcı seçilməyibsə — heç nə', $fsq === 'fs.salespersonId IN (:x0)' && $fsp === [':x0' => $spX]
+t('Satış (mobil): sahə satışı əhatəsi — bağlı satıcı yalnız özününkü; məhdudiyyətsiz — hamısı; satıcı seçilməyibsə — heç nə', $fsq === 'fs.salespersonId = :xme' && $fsp === [':xme' => $spX]
+    && authz_field_sale_scope($bothCtx, 'fs', 'x')[0] === 'fs.salespersonId = :xme' && authz_field_sale_scope(mk([], [], 'selected', ['salespeople' => [$spX]]), 'fs', 'x')[0] === 'fs.salespersonId IN (:x0)'
     && authz_field_sale_scope(mk([], [], 'all'), 'fs', 'x')[0] === '1=1' && authz_field_sale_scope(mk([], [], 'selected', ['collectors' => [$spX]]), 'fs', 'x')[0] === '0=1');
 t('Satış (mobil): FİN 7 simvol, nömrə mobil (0 + 9 rəqəm), məbləğ 2 onluq', fs_valid_fin(fs_norm_fin(' 5abc 12x')) && !fs_valid_fin('5ABC12') && fs_norm_phone('+994 55 780 07 07') === '0557800707' && fs_norm_phone('012 444 55 66') === '' && fs_money('950,5') === 950.5 && fs_money('9.999') === null);
 t('Satış SMS-i: növ «Satış», öz dəyişənləri ({fin} {mebleg} {xidmet} {cemi} {satici}); {qaliq} satış şablonunda naməlum', isset(SMS_TYPES['sale']) && sms_unknown_vars('{fin} {mebleg} {xidmet} {cemi} {satici} {tarix}', 'sale') === [] && sms_unknown_vars('{qaliq}', 'sale') === ['qaliq'] && sms_unknown_vars('{fin}', 'payment') === ['fin']);

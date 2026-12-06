@@ -127,7 +127,6 @@ if ($action === 'save') {
     $oldCol = (string) ($row['collectorId'] ?? '');
     $newSp = (string) ($in['salespersonId'] ?? '');
     if ($newSp !== '') {
-        if ($newCol !== '') { fail(400, 'İstifadəçi eyni anda həm təhsilatçıya, həm satıcıya bağlana bilməz.'); }
         $q = $pdo->prepare("SELECT 1 FROM salespeople WHERE id = ?");
         $q->execute([$newSp]);
         if (!$q->fetchColumn()) { fail(400, 'Seçilən satıcı tapılmadı.'); }

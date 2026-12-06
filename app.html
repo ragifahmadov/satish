@@ -5667,8 +5667,7 @@ async function uaApi(url,body){
 function uaPersonName(key,id){ const p=(ua.people[key]||[]).find(x=>x.id===id); return p?p.name:'(silinmiş)'; }
 function uaSummary(u){
   if(u.role==='admin') return 'Bütün hüquqlar';
-  if(u.collectorId) return 'Təhsilatçı: '+uaPersonName('collectors',u.collectorId);
-  if(u.salespersonId) return 'Satıcı: '+uaPersonName('salespeople',u.salespersonId);
+  if(u.collectorId||u.salespersonId) return [u.collectorId?'Təhsilatçı: '+uaPersonName('collectors',u.collectorId):'', u.salespersonId?'Satıcı: '+uaPersonName('salespeople',u.salespersonId):''].filter(Boolean).join(' · ');
   const n=Object.values(u.screens).filter(v=>v>0).length;
   const sc=u.scope.mode==='all'?'bütün müqavilələr':((u.scope.salespeople.length+u.scope.collectors.length+u.scope.curators.length)+' seçim');
   return n+' ekran · '+sc;
@@ -5767,10 +5766,10 @@ function uaEditorHtml(){
     <div class="muted" style="font-size:12px;line-height:1.5;">Bağlı istifadəçi girişdə birbaşa mobil "Təhsilat" səhifəsinə keçir, yalnız hazırkı təhsilatçısı bu şəxs olan müqavilələri görür, ödənişi yalnız bugünkü tarixlə qəbul edir və hesabatda yalnız öz topladığı ödənişləri görür. Ona "Təhsilat (mobil)" ekranında Dəyişiklik hüququ verin.</div>
     <div class="section-title" style="margin:20px 0 8px;">Mobil satıcı</div>
     <div class="field" style="max-width:420px;margin-bottom:6px;"><label>Bağlı satıcı</label>
-      <select data-ua-salesperson="1"${d.collectorId?' disabled':''}><option value="">— bağlı deyil —</option>${(ua.people.salespeople||[]).map(p=>`<option value="${esc(p.id)}"${d.salespersonId===p.id?' selected':''}>${esc(p.name)}</option>`).join('')}</select></div>
-    <div class="muted" style="font-size:12px;line-height:1.5;">Bağlı istifadəçi girişdə birbaşa mobil "Satış" səhifəsinə keçir və satışları bu satıcının adına yazır; yalnız satıcısı bu şəxs olan müqavilələri görür. Ona "Satış (mobil)" ekranında Dəyişiklik hüququ verin. İstifadəçi eyni anda həm təhsilatçıya, həm satıcıya bağlana bilməz.</div>
+      <select data-ua-salesperson="1"><option value="">— bağlı deyil —</option>${(ua.people.salespeople||[]).map(p=>`<option value="${esc(p.id)}"${d.salespersonId===p.id?' selected':''}>${esc(p.name)}</option>`).join('')}</select></div>
+    <div class="muted" style="font-size:12px;line-height:1.5;">Bağlı istifadəçi girişdə birbaşa mobil "Satış" səhifəsinə keçir və satışları bu satıcının adına yazır; yalnız satıcısı bu şəxs olan müqavilələri görür. Ona "Satış (mobil)" ekranında Dəyişiklik hüququ verin. İstifadəçi eyni anda həm təhsilatçıya, həm satıcıya bağlana bilər: onda girişdə "Təhsilat" səhifəsi açılır (oradan "Satış"-a keçid var) və müqavilə əhatəsi təhsilatçı qaydasıdır.</div>
     <div class="section-title" style="margin:20px 0 8px;">Hansı müqavilələri görür</div>
-    ${d.collectorId?`<div class="notice">Bağlı təhsilatçı seçilib — bu istifadəçi yalnız <strong>${esc(uaPersonName('collectors',d.collectorId))}</strong> təhsilatçısı olan müqavilələri görür (aşağıdakı seçimlər tətbiq olunmur).</div>`:d.salespersonId?`<div class="notice">Bağlı satıcı seçilib — bu istifadəçi yalnız satıcısı <strong>${esc(uaPersonName('salespeople',d.salespersonId))}</strong> olan müqavilələri görür (aşağıdakı seçimlər tətbiq olunmur).</div>`:`
+    ${d.collectorId?`<div class="notice">Bağlı təhsilatçı seçilib — bu istifadəçi yalnız <strong>${esc(uaPersonName('collectors',d.collectorId))}</strong> təhsilatçısı olan müqavilələri görür ${d.salespersonId?` Satışlar <strong>${esc(uaPersonName('salespeople',d.salespersonId))}</strong> satıcısının adına yazılır.`:''}</div>`:d.salespersonId?`<div class="notice">Bağlı satıcı seçilib — bu istifadəçi yalnız satıcısı <strong>${esc(uaPersonName('salespeople',d.salespersonId))}</strong> olan müqavilələri görür (aşağıdakı seçimlər tətbiq olunmur).</div>`:`
     <label class="ua-extra"><input type="radio" name="ua-mode" data-ua-mode="all"${selected?'':' checked'}> <span><strong>Bütün müqavilələr</strong></span></label>
     <label class="ua-extra"><input type="radio" name="ua-mode" data-ua-mode="selected"${selected?' checked':''}> <span><strong>Yalnız seçilənlər</strong><span class="muted" style="font-size:12px;"> — müqavilə seçilmiş satıcılardan, təhsilatçılardan və ya kuratorlardan birinə aiddirsə görünür (təhsilatçı/kurator üçün hazırkı aktiv təyinat)</span></span></label>
     ${selected?`<div class="ua-scope">${UA_SCOPE_TYPES.map(([k,l])=>uaScopeListHtml(k,l)).join('')}</div>`:''}`}
@@ -6128,7 +6127,7 @@ document.addEventListener('change', (e)=>{
   if(ds.uaScreen && ua.draft){ uaSetLevel(ds.uaScreen, Number(ds.lv), t.checked); return; }
   if(ds.uaExtra && ua.draft){ ua.draft.extras[ds.uaExtra]=t.checked; ua.msg=''; uaRefreshBar(); return; }
   if(ds.uaMode && ua.draft){ ua.draft.scope.mode=ds.uaMode; ua.msg=''; uaRedrawEditor(); return; }
-  if(ds.uaCollector && ua.draft){ ua.draft.collectorId=t.value; if(t.value) ua.draft.salespersonId=''; ua.msg=''; uaRedrawEditor(); return; }
+  if(ds.uaCollector && ua.draft){ ua.draft.collectorId=t.value; ua.msg=''; uaRedrawEditor(); return; }
   if(ds.uaSalesperson && ua.draft){ ua.draft.salespersonId=t.value; ua.msg=''; uaRedrawEditor(); return; }
   if(ds.uaPerson && ua.draft){ uaTogglePerson(ds.uaPerson, t.value, t.checked); return; }
 });

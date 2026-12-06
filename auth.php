@@ -33,6 +33,7 @@ function ensure_users_table($pdo) {
     $addedPerm = add_column_if_missing($pdo, 'users', 'permissions', 'MEDIUMTEXT NULL');
     add_column_if_missing($pdo, 'users', 'scope', 'MEDIUMTEXT NULL');
     add_column_if_missing($pdo, 'users', 'collectorId', 'CHAR(36) NULL');   // istifadəçi ↔ təhsilatçı (mobil təhsilat)
+    add_column_if_missing($pdo, 'users', 'salespersonId', 'CHAR(36) NULL');   // istifadəçi ↔ satıcı (mobil satış)
     if ($addedPerm) {
         // Yalnız sütunu İNDİ əlavə edən sorğu: mövcud adi istifadəçilər əvvəlki davranışı (hər şeyə tam giriş,
         // bütün müqavilələr) açıq şəkildə alır — admin sonra "Səlahiyyətlər" ekranında məhdudlaşdırır.
@@ -124,7 +125,7 @@ function require_login($jsonMode = false) {
     try {
         $pdo = get_pdo();
         ensure_users_table($pdo);
-        $stmt = $pdo->prepare("SELECT id, username, role, blocked, permissions, scope, collectorId FROM users WHERE id = ?");
+        $stmt = $pdo->prepare("SELECT id, username, role, blocked, permissions, scope, collectorId, salespersonId FROM users WHERE id = ?");
         $stmt->execute([$u['id']]);
         $row = $stmt->fetch();
     } catch (Throwable $e) {

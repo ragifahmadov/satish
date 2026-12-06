@@ -10,7 +10,7 @@
 
 // Struktur dəyişəndə artırın — db.php strukturu yenidən yoxlasın
 const SCOPE_SCHEMA_VERSION = 'scope-v6';   // v6: contract_calls indeksləri   // v2: payments.odemeTarixi indeksi; v4: contracts.statusId, lookup_values.typeId indeksləri
-const USERS_SCHEMA_VERSION = 'users-v3';   // v3: users.collectorId (istifadəçi ↔ təhsilatçı bağlantısı)
+const USERS_SCHEMA_VERSION = 'users-v4';   // v3: users.collectorId (istifadəçi ↔ təhsilatçı bağlantısı); v4: users.salespersonId (mobil satış)
 
 /* ---------- reyestr ---------- */
 
@@ -27,6 +27,7 @@ function perm_screens() {
         'contracts' => 'Müqavilələr',
         'payments' => 'Ödənişlər',
         'collector-mobile' => 'Təhsilat (mobil)',
+        'sales-mobile' => 'Satış (mobil)',
         'reassign-collector' => 'Təhsilatçı dəyişikliyi',
         'reassign-curator' => 'Kurator dəyişikliyi',
         'debt-inquiry' => 'Müştəri borc sorğusu',
@@ -87,6 +88,8 @@ function perm_screen_needs() {
         'payments' => ['contracts' => 'ref', 'customers' => 'ref', 'collectors' => 'ref', 'payments' => 'full', '@sums' => 1, '@cpay' => 1, 'lookup_types' => 'ref', 'lookup_values' => 'ref'],
         // Mobil təhsilat ekranı öz yığcam API-si ilə işləyir (mobile-api.php) — ümumi siyahılara ehtiyac yoxdur
         'collector-mobile' => [],
+        // Mobil satış ekranı (satis.php) öz API-si ilə işləyir (satis-api.php); Baxış = ekran, Dəyişiklik = satışı yazmaq
+        'sales-mobile' => [],
         'reassign-collector' => ['contracts' => 'ref', 'customers' => 'ref', 'collectors' => 'ref', '@sums' => 1, 'lookup_types' => 'ref', 'lookup_values' => 'ref'],
         'reassign-curator' => ['contracts' => 'ref', 'customers' => 'ref', 'curators' => 'ref', '@sums' => 1, 'lookup_types' => 'ref', 'lookup_values' => 'ref'],
         'debt-inquiry' => ['customers' => 'ref_addr', 'contracts' => 'ref', 'collectors' => 'ref', '@sums' => 1, 'lookup_types' => 'ref', 'lookup_values' => 'ref'],
@@ -204,6 +207,14 @@ function authz_build_ctx($sessionUser, $row) {
         $collectorId = $cRaw;
         $scope = ['mode' => 'selected', 'salespeople' => [], 'collectors' => [$collectorId], 'curators' => []];
     }
+    // Satıcıya bağlı istifadəçi (mobil satış): əhatə MƏCBURİDİR — yalnız satıcısı özü olan müqavilələr və sahə satışları.
+    // Təhsilatçı bağlantısı varsa satıcı bağlantısı nəzərə alınmır (ikisi birlikdə saxlanmır — users-api.php).
+    $salespersonId = null;
+    $sRaw = (string) ($row['salespersonId'] ?? '');
+    if ($role !== 'admin' && $collectorId === null && preg_match('/^[0-9a-fA-F-]{36}$/', $sRaw)) {
+        $salespersonId = $sRaw;
+        $scope = ['mode' => 'selected', 'salespeople' => [$salespersonId], 'collectors' => [], 'curators' => []];
+    }
     return [
         'id' => $sessionUser['id'] ?? ($row['id'] ?? null),
         'username' => $row['username'] ?? ($sessionUser['username'] ?? ''),
@@ -213,6 +224,7 @@ function authz_build_ctx($sessionUser, $row) {
         'scopeMode' => ($role === 'admin') ? 'all' : $scope['mode'],
         'scope' => ['salespeople' => $scope['salespeople'], 'collectors' => $scope['collectors'], 'curators' => $scope['curators']],
         'collectorId' => $collectorId,
+        'salespersonId' => $salespersonId,
     ];
 }
 
@@ -319,6 +331,17 @@ function authz_contract_scope($ctx, $alias, $prefix) {
     }
     if (!$parts) return ['0=1', []];   // heç nə seçilməyibsə — heç nə görünmür
     return ['(' . implode(' OR ', $parts) . ')', $params];
+}
+
+// Sahə satışları (field_sales) əhatəsi: məhdudiyyətsiz — hamısı; əks halda yalnız əhatədəki SATICILARIN satışları
+// (sahə satışında təhsilatçı/kurator hələ yoxdur). $alias — field_sales ləqəbi. Qaytarır [sql, params].
+function authz_field_sale_scope($ctx, $alias, $prefix) {
+    if (!authz_scoped($ctx)) return ['1=1', []];
+    $ids = $ctx['scope']['salespeople'] ?? [];
+    if (!$ids) return ['0=1', []];
+    $ph = []; $params = [];
+    foreach (array_values($ids) as $i => $id) { $ph[] = ':' . $prefix . $i; $params[':' . $prefix . $i] = $id; }
+    return [$alias . '.salespersonId IN (' . implode(',', $ph) . ')', $params];
 }
 
 function authz_contract_visible($pdo, $ctx, $contractId) {
@@ -707,4 +730,5 @@ require_once __DIR__ . '/company-debts.php';   // şirkətin borcları
 require_once __DIR__ . '/calls.php';
 require_once __DIR__ . '/periods.php';
 require_once __DIR__ . '/sms.php';   // SMS (SmileSMS): şablon, qadağa, göndərmə, log (QAYDALAR 42)   // hesabat ayları, ayın bağlanması və kilid (QAYDALAR 40)
+require_once __DIR__ . '/field_sales.php';   // Satış (mobil): sahə satışları, vəsiqə şəkli, satış SMS-i (QAYDALAR 44)
 require_once __DIR__ . '/closing.php';   // «Bağlanan müqavilələr» hesabatının qaydaları   // zənglər (ofis əməkdaşının müştəriyə zəngləri)

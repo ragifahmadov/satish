@@ -317,7 +317,8 @@ const SCREENS=[
   {id:'dashboard',label:'İdarə paneli',icon:'dashboard'},
   {group:'sales',label:'Satış',icon:'contract',children:[
     {id:'customers',label:'Müştərilər',icon:'customers'},
-    {id:'contracts',label:'Müqavilələr',icon:'contract'}]},
+    {id:'contracts',label:'Müqavilələr',icon:'contract'},
+    {id:'sales-mobile',label:'Satış (mobil)',icon:'contract',href:'satis.php'}]},   // ayrıca səhifə (satis.php)
   {group:'collection',label:'Təhsilat',icon:'payment',children:[
     {id:'payments',label:'Ödənişlər',icon:'payment'},
     {id:'debt-inquiry',label:'Müştəri borc sorğusu',icon:'inquiry'},
@@ -4492,15 +4493,20 @@ async function submitPeriodRename(form){
 
 /* ============ SMS (sms-api.php, report-api.php?report=sms; QAYDALAR 42) ============
    Hüquqlar serverdədir; brauzer yalnız düymələri gizlədir. Mətn göndəriləndə latın hərflərinə çevrilir (7-bit), 1 SMS = 160 simvol. */
-const SMS_TYPES={payment:'Ödəniş',overdue:'Gecikmə',ads:'Reklam'};
+const SMS_TYPES={payment:'Ödəniş',overdue:'Gecikmə',ads:'Reklam',sale:'Satış'};
 const SMS_VARS=['ad','soyad','tam_ad','muqavile','tarix','mebleg','qaliq','qrafik_borc','gecikme_ay'];
+const SMS_SALE_VARS=['fin','tarix','mebleg','xidmet','cemi','satici'];   // satış SMS-i (sms.php → SMS_SALE_VARS ilə eyni)
+function smsTypeVars(nov){ return nov==='sale'?SMS_SALE_VARS:SMS_VARS; }
 const SMS_SAMPLE={ad:'Əli',soyad:'Vəliyev',tam_ad:'Vəliyev Əli Həsən oğlu',muqavile:'N0123',tarix:'',mebleg:'50.00',qaliq:'250.00',qrafik_borc:'100.00',gecikme_ay:'1'};
+const SMS_SALE_SAMPLE={fin:'5ABC12X',tarix:'',mebleg:'950.00',xidmet:'50.00',cemi:'1000.00',satici:'Məmmədov Rəşad'};
+const SMS_BAN_TYPES={tPayment:'Ödəniş',tOverdue:'Gecikmə',tAds:'Reklam',tSale:'Satış'};
+const SMS_GROUP_NOTE={payment:'mobil ekranda ödəniş qəbul olunanda avtomatik; yalnız bir aktiv şablon',sale:'«Satış (mobil)» ekranında satış yazılanda avtomatik, daxil edilmiş nömrəyə; yalnız bir aktiv şablon',overdue:'«Toplu SMS» ekranı üçün',ads:'«Toplu SMS» ekranı üçün'};
 function smsTranslit(t){
   const m={'ə':'e','Ə':'E','ş':'s','Ş':'S','ç':'c','Ç':'C','ğ':'g','Ğ':'G','ı':'i','İ':'I','ö':'o','Ö':'O','ü':'u','Ü':'U','₼':'AZN','«':'"','»':'"','“':'"','”':'"','„':'"','‘':"'",'’':"'",'–':'-','—':'-','…':'...','№':'N','\u00a0':' '};
   return String(t||'').split('').map(ch=>m[ch]!==undefined?m[ch]:ch).join('').replace(/[^\x20-\x7E\n]/g,'').replace(/[ \t]+/g,' ').trim();
 }
 function smsParts(t){ const n=t.length; return n<=160?1:Math.ceil(n/153); }
-function smsRender(tpl){ const v=Object.assign({},SMS_SAMPLE,{tarix:fmtDate(bakuDateIso())}); return smsTranslit(String(tpl||'').replace(/\{([a-z_]+)\}/g,(a,k)=>v[k]!==undefined?v[k]:a)); }
+function smsRender(tpl,nov){ const v=Object.assign({},nov==='sale'?SMS_SALE_SAMPLE:SMS_SAMPLE,{tarix:fmtDate(bakuDateIso())}); return smsTranslit(String(tpl||'').replace(/\{([a-z_]+)\}/g,(a,k)=>v[k]!==undefined?v[k]:a)); }
 async function smsApi(op, body){
   const r=await fetch('sms-api.php?op='+op, body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   if(!r.ok) throw new Error(await readErr(r,'Server cavabı: '+r.status));
@@ -4525,16 +4531,16 @@ function renderSmsTemplates(loaded){
   const w=can('sms-templates',2), del=can('sms-templates',3);
   const groups=Object.entries(SMS_TYPES).map(([k,l])=>{
     const list=smsT.rows.filter(r=>r.nov===k);
-    return `<div class="section-title" style="margin:14px 0 8px;">${l}${k==='payment'?' <span class="muted" style="font-size:12px;font-weight:400;">— mobil ekranda ödəniş qəbul olunanda avtomatik; yalnız bir aktiv şablon</span>':' <span class="muted" style="font-size:12px;font-weight:400;">— toplu göndərmə ekranı üçün (2-ci mərhələ)</span>'}</div>
+    return `<div class="section-title" style="margin:14px 0 8px;">${l} <span class="muted" style="font-size:12px;font-weight:400;">— ${SMS_GROUP_NOTE[k]}</span></div>
       <div class="card"><div class="table-scroll"><table class="table-compact" data-sms-group="${k}"><thead><tr><th>Ad</th><th>Mətn</th><th>Aktiv</th><th class="num">SMS</th><th></th></tr></thead><tbody>${list.length?list.map(r=>{
-        const pv=smsRender(r.metn);
+        const pv=smsRender(r.metn,r.nov);
         return `<tr data-tpl="${r.id}"><td><strong>${esc(r.ad)}</strong></td><td style="font-size:12.5px;white-space:normal;max-width:520px;">${esc(r.metn)}</td>
           <td>${r.aktiv?'<span class="tag tag-green">Aktiv</span>':'<span class="tag tag-gray">Passiv</span>'}</td><td class="num">${smsParts(pv)}</td>
           <td class="actions" style="white-space:nowrap;">${w?`<button class="iconbtn" data-action="sms-tpl-edit" data-id="${r.id}" title="Dəyiş">${ICONS.edit}</button> `:''}${del?`<button class="iconbtn" data-action="sms-tpl-del" data-id="${r.id}" title="Sil">${ICONS.trash}</button>`:''}</td></tr>`;
       }).join(''):`<tr><td colspan="5" class="empty" style="padding:20px;">Şablon yoxdur</td></tr>`}</tbody></table></div></div>`;
   }).join('');
   setContent(`
-    <div class="topbar"><div><h1>SMS şablonları</h1><div class="sub">Mətndə dəyişənlər: ${SMS_VARS.map(v=>'{'+v+'}').join(' ')} — göndəriləndə müştərinin məlumatı ilə doldurulur; mətn latın hərflərinə çevrilir</div></div>
+    <div class="topbar"><div><h1>SMS şablonları</h1><div class="sub">Mətndə dəyişənlər: ${SMS_VARS.map(v=>'{'+v+'}').join(' ')}; satış SMS-ində: ${SMS_SALE_VARS.map(v=>'{'+v+'}').join(' ')} — göndəriləndə doldurulur; mətn latın hərflərinə çevrilir</div></div>
       <div style="display:flex;gap:8px;">${w?`<button class="btn btn-primary" id="sms-tpl-new" data-action="sms-tpl-new">+ Yeni şablon</button>`:''}</div></div>
     ${smsT.err?`<div class="banner">${esc(smsT.err)}</div>`:''}
     ${smsConfiguredHtml(smsT.configured)}
@@ -4550,7 +4556,7 @@ function openSmsTemplate(id){
       <div class="field"><label>Növ</label><select id="st-nov"${id?' disabled':''}>${Object.entries(SMS_TYPES).map(([k,l])=>o(k,l,r.nov)).join('')}</select></div>
       <div class="field"><label>Ad</label><input type="text" id="st-ad" value="${esc(r.ad)}" maxlength="100"></div>
       <div class="field"><label>Mətn</label><textarea id="st-metn" rows="4">${esc(r.metn)}</textarea>
-        <div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:6px;">${SMS_VARS.map(v=>`<button type="button" class="btn btn-ghost btn-sm" data-action="sms-var" data-var="${v}">{${v}}</button>`).join('')}</div></div>
+        <div id="st-vars" style="display:flex;gap:4px;flex-wrap:wrap;margin-top:6px;">${smsVarButtons(r.nov)}</div></div>
       <label class="check"><input type="checkbox" id="st-aktiv"${r.aktiv?' checked':''}> Aktiv</label>
       <div class="card" style="padding:10px 12px;margin-top:10px;"><div class="muted" style="font-size:12px;margin-bottom:4px;">Nümunə (göndəriləcək kimi):</div><div id="st-preview" style="font-size:13px;white-space:pre-wrap;"></div>
         <div class="muted" id="st-count" style="font-size:12px;margin-top:6px;"></div></div>
@@ -4559,9 +4565,18 @@ function openSmsTemplate(id){
     </form>`;
   openModal(); smsTplPreview();
 }
+function smsVarButtons(nov){ return smsTypeVars(nov).map(v=>`<button type="button" class="btn btn-ghost btn-sm" data-action="sms-var" data-var="${v}">{${v}}</button>`).join(''); }
+const SMS_SALE_DEFAULT='Hormetli musteri, FIN {fin} uzre {tarix} tarixde {mebleg} AZN satis qeyde alindi, catdirilma {xidmet} AZN. Satici: {satici}. GALAKSI';
+function smsTplNovChanged(){   // yeni şablonda növ dəyişəndə: dəyişən düymələri; mətn defolt idisə — növün defoltu
+  const nov=document.getElementById('st-nov').value, t=document.getElementById('st-metn');
+  document.getElementById('st-vars').innerHTML=smsVarButtons(nov);
+  if(nov==='sale' && /\{(tam_ad|muqavile|qaliq)\}/.test(t.value)) t.value=SMS_SALE_DEFAULT;
+  smsTplPreview();
+}
 function smsTplPreview(){
   const t=document.getElementById('st-metn'); if(!t) return;
-  const pv=smsRender(t.value), unk=[...new Set((t.value.match(/\{([a-z_]+)\}/g)||[]).map(x=>x.slice(1,-1)).filter(x=>!SMS_VARS.includes(x)))];
+  const nov=(document.getElementById('st-nov')||{}).value||'payment', vars=smsTypeVars(nov);
+  const pv=smsRender(t.value,nov), unk=[...new Set((t.value.match(/\{([a-z_]+)\}/g)||[]).map(x=>x.slice(1,-1)).filter(x=>!vars.includes(x)))];
   document.getElementById('st-preview').textContent=pv;
   document.getElementById('st-count').innerHTML=`${pv.length} simvol · ${smsParts(pv)} SMS${pv.length>612?' · <span style="color:var(--red);">612-dən uzundur</span>':''}${unk.length?` · <span style="color:var(--red);">naməlum: {${unk.join('}, {')}}</span>`:''}`;
 }
@@ -4585,19 +4600,19 @@ async function loadSmsBans(){
   smsB.loading=false;
   if(currentScreen==='sms-bans') renderSmsBans(true);
 }
-function smsTypesHtml(b){ return Object.entries({tPayment:'Ödəniş',tOverdue:'Gecikmə',tAds:'Reklam'}).filter(([k])=>b[k]).map(([,l])=>`<span class="tag tag-red">${l}</span>`).join(' ')||'—'; }
+function smsTypesHtml(b){ return Object.entries(SMS_BAN_TYPES).filter(([k])=>b[k]).map(([,l])=>`<span class="tag tag-red">${l}</span>`).join(' ')||'—'; }
 function renderSmsBans(loaded){
   if(!loaded){ setContent(`<div class="topbar"><div><h1>SMS qadağaları</h1></div></div><div class="card muted" style="padding:30px;">Yüklənir…</div>`); loadSmsBans(); return; }
   const w=can('sms-bans',2);
-  const g=smsB.rows.find(b=>b.scope==='all')||{tPayment:false,tOverdue:false,tAds:false};
+  const g=smsB.rows.find(b=>b.scope==='all')||{tPayment:false,tOverdue:false,tAds:false,tSale:false};
   const list=smsB.rows.filter(b=>b.scope!=='all');
   const cols=state.collectors.slice().sort((a,b)=>fullName(a).localeCompare(fullName(b),'az'));
   setContent(`
-    <div class="topbar"><div><h1>SMS qadağaları</h1><div class="sub">Qadağa SMS növü üzrədir: Ödəniş (mobil ekranda ödəniş qəbulu), Gecikmə, Reklam. Təhsilatçı üzrə qadağa — həmin təhsilatçının qəbul etdiyi ödənişlərə SMS getmir</div></div></div>
+    <div class="topbar"><div><h1>SMS qadağaları</h1><div class="sub">Qadağa SMS növü üzrədir: Ödəniş (mobil ekranda ödəniş qəbulu), Gecikmə, Reklam, Satış (mobil satış). Təhsilatçı üzrə qadağa — həmin təhsilatçının qəbul etdiyi ödənişlərə SMS getmir</div></div></div>
     ${smsB.err?`<div class="banner">${esc(smsB.err)}</div>`:''}
     <div class="card" style="padding:16px 18px;margin-bottom:14px;" id="sms-global">
       <div style="font-weight:600;margin-bottom:8px;">Ümumi dayandırma (bütün müştərilər)</div>
-      <div style="display:flex;gap:18px;flex-wrap:wrap;">${Object.entries({tPayment:'Ödəniş',tOverdue:'Gecikmə',tAds:'Reklam'}).map(([k,l])=>`<label class="check"><input type="checkbox" data-sms-global="${k}"${g[k]?' checked':''}${w?'':' disabled'}> ${l} SMS-ləri dayandırılsın</label>`).join('')}</div>
+      <div style="display:flex;gap:18px;flex-wrap:wrap;">${Object.entries(SMS_BAN_TYPES).map(([k,l])=>`<label class="check"><input type="checkbox" data-sms-global="${k}"${g[k]?' checked':''}${w?'':' disabled'}> ${l} SMS-ləri dayandırılsın</label>`).join('')}</div>
     </div>
     ${w?`<div class="card" style="padding:16px 18px;margin-bottom:14px;" id="sms-ban-add">
       <div style="font-weight:600;margin-bottom:8px;">Yeni qadağa</div>
@@ -4605,7 +4620,7 @@ function renderSmsBans(loaded){
         <div class="field"><label>Kimə</label><select id="sb-scope"><option value="customer">Müştəri</option><option value="collector">Təhsilatçı</option></select></div>
         <div class="field" id="sb-cust-f" style="grid-column:span 2;"><label>Müştəri</label><div style="position:relative;"><input type="text" id="sb-cust" autocomplete="off" placeholder="Ad, soyad və ya telefon (ən azı 3 simvol)"><input type="hidden" id="sb-cust-id"><div id="sb-cust-res" class="search-dropdown" style="z-index:60;"></div></div></div>
         <div class="field" id="sb-col-f" style="display:none;"><label>Təhsilatçı</label><select id="sb-col"><option value="">— seçin —</option>${cols.map(c=>`<option value="${c.id}">${esc(fullName(c))}</option>`).join('')}</select></div>
-        <div class="field" style="grid-column:span 2;"><label>Növlər</label><div style="display:flex;gap:10px;padding-top:6px;flex-wrap:wrap;"><label class="check"><input type="checkbox" id="sb-tp"> Ödəniş</label><label class="check"><input type="checkbox" id="sb-to"> Gecikmə</label><label class="check"><input type="checkbox" id="sb-ta"> Reklam</label></div></div>
+        <div class="field" style="grid-column:span 2;"><label>Növlər</label><div style="display:flex;gap:10px;padding-top:6px;flex-wrap:wrap;"><label class="check"><input type="checkbox" id="sb-tp"> Ödəniş</label><label class="check"><input type="checkbox" id="sb-to"> Gecikmə</label><label class="check"><input type="checkbox" id="sb-ta"> Reklam</label><label class="check" id="sb-ts-l"><input type="checkbox" id="sb-ts"> Satış</label></div></div>
         <div class="field" style="grid-column:span 2;"><label>Qeyd</label><input type="text" id="sb-qeyd" maxlength="250"></div>
       </div>
       <div class="field-err" id="sb-err" style="display:none;margin-top:8px;"></div>
@@ -4629,15 +4644,15 @@ async function smsBanAdd(){
   const err=document.getElementById('sb-err'); err.style.display='none';
   const scope=document.getElementById('sb-scope').value;
   const targetId=scope==='customer'?document.getElementById('sb-cust-id').value:document.getElementById('sb-col').value;
-  const body={scope, targetId, tPayment:document.getElementById('sb-tp').checked, tOverdue:document.getElementById('sb-to').checked, tAds:document.getElementById('sb-ta').checked, qeyd:document.getElementById('sb-qeyd').value.trim()};
+  const body={scope, targetId, tPayment:document.getElementById('sb-tp').checked, tOverdue:document.getElementById('sb-to').checked, tAds:document.getElementById('sb-ta').checked, tSale:scope==='customer'&&document.getElementById('sb-ts').checked, qeyd:document.getElementById('sb-qeyd').value.trim()};
   if(!targetId){ err.textContent=scope==='customer'?'Müştərini siyahıdan seçin.':'Təhsilatçını seçin.'; err.style.display='block'; return; }
-  if(!body.tPayment && !body.tOverdue && !body.tAds){ err.textContent='Ən azı bir SMS növünü işarələyin.'; err.style.display='block'; return; }
+  if(!body.tPayment && !body.tOverdue && !body.tAds && !body.tSale){ err.textContent='Ən azı bir SMS növünü işarələyin.'; err.style.display='block'; return; }
   try{ await smsApi('ban-save', body); await loadSmsBans(); }catch(e){ err.textContent='Yadda saxlanmadı: '+e.message; err.style.display='block'; }
 }
 async function smsGlobalToggle(){
   const g=smsB.rows.find(b=>b.scope==='all');
   const body={scope:'all'}; let any=false;
-  for(const k of ['tPayment','tOverdue','tAds']){ const el=document.querySelector(`[data-sms-global="${k}"]`); body[k]=!!(el&&el.checked); any=any||body[k]; }
+  for(const k of Object.keys(SMS_BAN_TYPES)){ const el=document.querySelector(`[data-sms-global="${k}"]`); body[k]=!!(el&&el.checked); any=any||body[k]; }
   try{
     if(any) await smsApi('ban-save', body);
     else if(g) await smsApi('ban-delete', {id:g.id});
@@ -5378,10 +5393,10 @@ const AUDIT_ACTIONS={
   USER_UNBLOCK:['Blokdan çıxarıldı','tag-green'], USER_PASSWORD:['Şifrə dəyişdi','tag-amber'], PASSWORD_FAILED:['Şifrə dəyişmə: səhv şifrə','tag-red'],
   USER_DELETE:['İstifadəçi silindi','tag-red'], EXPORT:['Excel export','tag-accent'],
   USER_PERMISSIONS:['Səlahiyyət dəyişdi','tag-amber'], ACCESS_DENIED:['İcazə verilmədi','tag-red'],
-  SMS:['SMS','tag-accent'], SMS_BULK:['Toplu SMS','tag-accent'],
+  SMS:['SMS','tag-accent'], SMS_BULK:['Toplu SMS','tag-accent'], FIELD_SALE:['Sahə satışı','tag-green'],
   PERIOD_CREATE:['Hesabat ayı açıldı','tag-green'], PERIOD_CLOSE:['Ay bağlandı','tag-accent'], PERIOD_REOPEN:['Ay yenidən açıldı','tag-red'], PERIOD_RENAME:['Ayın adı dəyişdi','tag-amber'],
 };
-const AUDIT_ENTITIES={sms_templates:'SMS şablonu',sms_bans:'SMS qadağası',sms_log:'SMS',report_periods:'Hesabat ayı',contract_calls:'Zəng',company_debts:'Şirkət borcu',company_debt_ops:'Şirkət borcu əməliyyatı',lookup_types:'Köməkçi məlumat tipi',lookup_values:'Köməkçi məlumat dəyəri',contracts:'Müqavilə',payments:'Ödəniş',customers:'Müştəri',salespeople:'Satıcı',collectors:'Təhsilatçı',curators:'Kurator',users:'İstifadəçi',reports:'Hesabat'};
+const AUDIT_ENTITIES={field_sales:'Sahə satışı',sms_templates:'SMS şablonu',sms_bans:'SMS qadağası',sms_log:'SMS',report_periods:'Hesabat ayı',contract_calls:'Zəng',company_debts:'Şirkət borcu',company_debt_ops:'Şirkət borcu əməliyyatı',lookup_types:'Köməkçi məlumat tipi',lookup_values:'Köməkçi məlumat dəyəri',contracts:'Müqavilə',payments:'Ödəniş',customers:'Müştəri',salespeople:'Satıcı',collectors:'Təhsilatçı',curators:'Kurator',users:'İstifadəçi',reports:'Hesabat'};
 
 // Log vaxtları serverdə UTC saxlanılır; burada Bakı vaxtı ilə göstərilir
 const _bakuFmt=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Baku',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
@@ -5632,7 +5647,7 @@ function renderHistory(){
 /* ============ SƏLAHİYYƏTLƏR EKRANI (yalnız admin) ============
    Hər istifadəçi üçün: ekran hüquqları (Baxış/Dəyişiklik/Silmə), ayrıca hüquqlar və hansı müqavilələri görə biləcəyi
    (satıcı / təhsilatçı / kurator əhatəsi). Yadda saxlama serverdə yoxlanılır və loga yazılır. */
-const UA_MAX={periods:2,dashboard:1,payments:2,'collector-mobile':2,'debt-inquiry':1,'report-overdue':1,'report-collections':1,'report-contracts':1,'report-debtor-sales':1,'report-monthly-plan':1,'report-debt-payments':1,'report-calls':1,'report-closing':1,'report-discounts':1,'report-sms':1,'sms-bans':2,'sms-bulk':2,'reassign-collector':2,'reassign-curator':2,'sales-import':2}; // bu ekranlarda yuxarı səviyyə mənasızdır
+const UA_MAX={periods:2,dashboard:1,payments:2,'collector-mobile':2,'sales-mobile':2,'debt-inquiry':1,'report-overdue':1,'report-collections':1,'report-contracts':1,'report-debtor-sales':1,'report-monthly-plan':1,'report-debt-payments':1,'report-calls':1,'report-closing':1,'report-discounts':1,'report-sms':1,'sms-bans':2,'sms-bulk':2,'reassign-collector':2,'reassign-curator':2,'sales-import':2}; // bu ekranlarda yuxarı səviyyə mənasızdır
 const UA_LEVELS=[[1,'Baxış'],[2,'Dəyişiklik'],[3,'Silmə']];
 const UA_EXTRA_HINT={'sms-resend':'«SMS-lər» hesabatından göndərilməmiş SMS-i yenidən göndərmək','goods-return':'ödəniş ekranında "Mal qaytarılması" qeydi','court-notes':'müqavilədə məhkəmə qeydi əlavə etmək / silmək','export':'hesabatları Excelə yükləmək (hər export logda qalır)','payment-edit':'qeyd olunmuş ödənişin məbləğini/tarixini dəyişmək','payment-delete':'qeyd olunmuş ödənişi silmək','discount':'ödəniş ekranında endirim etmək və ya qalan borcu silmək (səbəb məcburi; pul sayılmır)','contract-status':'müqavilənin statusunu əllə dəyişmək (Normal, Gecikmə, Məhkəmə, İcra…); ödəniş zamanı avtomatik dəyişiklik bu hüquqdan asılı deyil'};
 const UA_SCOPE_TYPES=[['salespeople','Satıcılar'],['collectors','Təhsilatçılar'],['curators','Kuratorlar']];
@@ -5653,6 +5668,7 @@ function uaPersonName(key,id){ const p=(ua.people[key]||[]).find(x=>x.id===id); 
 function uaSummary(u){
   if(u.role==='admin') return 'Bütün hüquqlar';
   if(u.collectorId) return 'Təhsilatçı: '+uaPersonName('collectors',u.collectorId);
+  if(u.salespersonId) return 'Satıcı: '+uaPersonName('salespeople',u.salespersonId);
   const n=Object.values(u.screens).filter(v=>v>0).length;
   const sc=u.scope.mode==='all'?'bütün müqavilələr':((u.scope.salespeople.length+u.scope.collectors.length+u.scope.curators.length)+' seçim');
   return n+' ekran · '+sc;
@@ -5749,8 +5765,12 @@ function uaEditorHtml(){
     <div class="field" style="max-width:420px;margin-bottom:6px;"><label>Bağlı təhsilatçı</label>
       <select data-ua-collector="1"><option value="">— bağlı deyil (adi istifadəçi) —</option>${(ua.people.collectors||[]).map(p=>`<option value="${esc(p.id)}"${d.collectorId===p.id?' selected':''}>${esc(p.name)}</option>`).join('')}</select></div>
     <div class="muted" style="font-size:12px;line-height:1.5;">Bağlı istifadəçi girişdə birbaşa mobil "Təhsilat" səhifəsinə keçir, yalnız hazırkı təhsilatçısı bu şəxs olan müqavilələri görür, ödənişi yalnız bugünkü tarixlə qəbul edir və hesabatda yalnız öz topladığı ödənişləri görür. Ona "Təhsilat (mobil)" ekranında Dəyişiklik hüququ verin.</div>
+    <div class="section-title" style="margin:20px 0 8px;">Mobil satıcı</div>
+    <div class="field" style="max-width:420px;margin-bottom:6px;"><label>Bağlı satıcı</label>
+      <select data-ua-salesperson="1"${d.collectorId?' disabled':''}><option value="">— bağlı deyil —</option>${(ua.people.salespeople||[]).map(p=>`<option value="${esc(p.id)}"${d.salespersonId===p.id?' selected':''}>${esc(p.name)}</option>`).join('')}</select></div>
+    <div class="muted" style="font-size:12px;line-height:1.5;">Bağlı istifadəçi girişdə birbaşa mobil "Satış" səhifəsinə keçir və satışları bu satıcının adına yazır; yalnız satıcısı bu şəxs olan müqavilələri görür. Ona "Satış (mobil)" ekranında Dəyişiklik hüququ verin. İstifadəçi eyni anda həm təhsilatçıya, həm satıcıya bağlana bilməz.</div>
     <div class="section-title" style="margin:20px 0 8px;">Hansı müqavilələri görür</div>
-    ${d.collectorId?`<div class="notice">Bağlı təhsilatçı seçilib — bu istifadəçi yalnız <strong>${esc(uaPersonName('collectors',d.collectorId))}</strong> təhsilatçısı olan müqavilələri görür (aşağıdakı seçimlər tətbiq olunmur).</div>`:`
+    ${d.collectorId?`<div class="notice">Bağlı təhsilatçı seçilib — bu istifadəçi yalnız <strong>${esc(uaPersonName('collectors',d.collectorId))}</strong> təhsilatçısı olan müqavilələri görür (aşağıdakı seçimlər tətbiq olunmur).</div>`:d.salespersonId?`<div class="notice">Bağlı satıcı seçilib — bu istifadəçi yalnız satıcısı <strong>${esc(uaPersonName('salespeople',d.salespersonId))}</strong> olan müqavilələri görür (aşağıdakı seçimlər tətbiq olunmur).</div>`:`
     <label class="ua-extra"><input type="radio" name="ua-mode" data-ua-mode="all"${selected?'':' checked'}> <span><strong>Bütün müqavilələr</strong></span></label>
     <label class="ua-extra"><input type="radio" name="ua-mode" data-ua-mode="selected"${selected?' checked':''}> <span><strong>Yalnız seçilənlər</strong><span class="muted" style="font-size:12px;"> — müqavilə seçilmiş satıcılardan, təhsilatçılardan və ya kuratorlardan birinə aiddirsə görünür (təhsilatçı/kurator üçün hazırkı aktiv təyinat)</span></span></label>
     ${selected?`<div class="ua-scope">${UA_SCOPE_TYPES.map(([k,l])=>uaScopeListHtml(k,l)).join('')}</div>`:''}`}
@@ -5764,7 +5784,7 @@ function uaPreviewHtml(){
   if(!p) return '<span class="muted">Əhatə hesablanır…</span>';
   if(p.error) return `<span class="ua-err">${esc(p.error)}</span>`;
   const d=ua.draft;
-  if(d && !d.collectorId && d.scope.mode==='selected' && !d.scope.salespeople.length && !d.scope.collectors.length && !d.scope.curators.length){
+  if(d && !d.collectorId && !d.salespersonId && d.scope.mode==='selected' && !d.scope.salespeople.length && !d.scope.collectors.length && !d.scope.curators.length){
     return '<strong>Heç nə seçilməyib — bu istifadəçi heç bir müqavilə görməyəcək.</strong>';
   }
   return `Bu istifadəçi <strong>${p.contracts}</strong> müqavilə (cəmi ${p.totalContracts}-dən) və <strong>${p.customers}</strong> müştəri görəcək <span class="muted">· sorğu ${p.ms} ms</span>`;
@@ -5781,7 +5801,7 @@ function uaSchedulePreview(delay){
   uaPreviewTimer=setTimeout(async ()=>{
     const my=++uaPreviewReq;
     try{
-      const j=await uaApi('users-api.php?action=preview',{scope:ua.draft.scope, collectorId:ua.draft.collectorId||''});
+      const j=await uaApi('users-api.php?action=preview',{scope:ua.draft.scope, collectorId:ua.draft.collectorId||'', salespersonId:ua.draft.salespersonId||''});
       if(my!==uaPreviewReq) return;
       ua.preview=j;
     }catch(err){ if(my!==uaPreviewReq) return; ua.preview={error:err.message}; }
@@ -5799,7 +5819,7 @@ function uaSelect(id){
   ua.selectedId=id; ua.msg=''; ua.preview=null;
   if(u.role==='admin'){ ua.draft=null; ua.orig=null; }
   else {
-    ua.orig={screens:uaClone(u.screens),extras:uaClone(u.extras),scope:uaClone(u.scope),collectorId:u.collectorId||''};
+    ua.orig={screens:uaClone(u.screens),extras:uaClone(u.extras),scope:uaClone(u.scope),collectorId:u.collectorId||'',salespersonId:u.salespersonId||''};
     ua.draft=uaClone(ua.orig);
   }
   const list=document.getElementById('ua-users'); if(list) list.innerHTML=uaUsersListHtml();
@@ -5840,9 +5860,9 @@ function uaCancel(){
 async function uaSave(){
   const u=uaUser(); if(!u || !ua.draft) return;
   try{
-    const j=await uaApi('users-api.php?action=save',{userId:u.id, screens:ua.draft.screens, extras:ua.draft.extras, scope:ua.draft.scope, collectorId:ua.draft.collectorId||''});
+    const j=await uaApi('users-api.php?action=save',{userId:u.id, screens:ua.draft.screens, extras:ua.draft.extras, scope:ua.draft.scope, collectorId:ua.draft.collectorId||'', salespersonId:ua.draft.salespersonId||''});
     if(j.scope) ua.draft.scope=Object.assign({mode:ua.draft.scope.mode}, {salespeople:j.scope.salespeople,collectors:j.scope.collectors,curators:j.scope.curators});
-    u.screens=uaClone(ua.draft.screens); u.extras=uaClone(ua.draft.extras); u.scope=uaClone(ua.draft.scope); u.collectorId=ua.draft.collectorId||null; u.configured=true;
+    u.screens=uaClone(ua.draft.screens); u.extras=uaClone(ua.draft.extras); u.scope=uaClone(ua.draft.scope); u.collectorId=ua.draft.collectorId||null; u.salespersonId=ua.draft.salespersonId||null; u.configured=true;
     ua.orig=uaClone(ua.draft);
     ua.msg=j.changed===false?'Dəyişiklik yoxdur':'Yadda saxlandı ✓'; ua.msgOk=true;
   }catch(err){ ua.msg=err.message; ua.msgOk=false; }
@@ -6099,7 +6119,8 @@ document.addEventListener('change', (e)=>{
   if(ds.sbfilter){ sbFilters[ds.sbfilter]=t.value; updateReportDirty('sms-bulk'); return; }
   if(ds.sbSel){ if(t.checked) sbR.sel.add(ds.sbSel); else sbR.sel.delete(ds.sbSel); refreshSb(); return; }   // seçilən say və SMS sayı yenilənsin
   if(ds.smsGlobal){ smsGlobalToggle(); return; }
-  if(t.id==='sb-scope'){ document.getElementById('sb-cust-f').style.display=t.value==='customer'?'':'none'; document.getElementById('sb-col-f').style.display=t.value==='collector'?'':'none'; return; }
+  if(t.id==='sb-scope'){ document.getElementById('sb-cust-f').style.display=t.value==='customer'?'':'none'; document.getElementById('sb-col-f').style.display=t.value==='collector'?'':'none'; document.getElementById('sb-ts-l').style.display=t.value==='customer'?'':'none'; return; }
+  if(t.id==='st-nov'){ smsTplNovChanged(); return; }
   if(t.form && t.form.id==='call-form' && (t.name==='elaqeNeticeId' || t.name==='danisiqNeticeId')){ clFormSync(t.form, true); return; }
   if(ds.cdfilter){ cdFilters[ds.cdfilter]=(t.type==='checkbox')?(t.checked?'1':''):t.value; refreshCompanyDebts(); return; }   // siyahı ekranı — dərhal
   if(ds.crfilter){ crFilters[ds.crfilter]=t.value; updateReportDirty('collector-reports'); return; }
@@ -6107,7 +6128,8 @@ document.addEventListener('change', (e)=>{
   if(ds.uaScreen && ua.draft){ uaSetLevel(ds.uaScreen, Number(ds.lv), t.checked); return; }
   if(ds.uaExtra && ua.draft){ ua.draft.extras[ds.uaExtra]=t.checked; ua.msg=''; uaRefreshBar(); return; }
   if(ds.uaMode && ua.draft){ ua.draft.scope.mode=ds.uaMode; ua.msg=''; uaRedrawEditor(); return; }
-  if(ds.uaCollector && ua.draft){ ua.draft.collectorId=t.value; ua.msg=''; uaRedrawEditor(); return; }
+  if(ds.uaCollector && ua.draft){ ua.draft.collectorId=t.value; if(t.value) ua.draft.salespersonId=''; ua.msg=''; uaRedrawEditor(); return; }
+  if(ds.uaSalesperson && ua.draft){ ua.draft.salespersonId=t.value; ua.msg=''; uaRedrawEditor(); return; }
   if(ds.uaPerson && ua.draft){ uaTogglePerson(ds.uaPerson, t.value, t.checked); return; }
 });
 // Zəng ekranındakı müqavilə axtarışının nəticələri: kənara basanda bağlanır
@@ -6280,8 +6302,10 @@ setContent(`<div class="topbar"><div><h1>Yüklənir…</h1><div class="sub">Serv
   applyMe(u);
   // Təhsilatçıya bağlı istifadəçi yalnız mobil səhifəni işlədir (server index.php-də də yönləndirir)
   if(u.collectorId){ location.href='tehsilat.php'; return; }
+  if(u.salespersonId){ location.href='satis.php'; return; }   // satıcıya bağlı istifadəçi — mobil satış səhifəsi
   const first=pickInitialScreen();
   if(!first && can('collector-mobile',1)){ location.href='tehsilat.php'; return; }
+  if(!first && can('sales-mobile',1)){ location.href='satis.php'; return; }
   if(!first){
     currentScreen='none';
     renderNav();

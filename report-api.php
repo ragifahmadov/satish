@@ -612,7 +612,8 @@ if ($report === 'calls') {
    Qaydalar closing.php-dədir. Əhatə: authz_contract_scope; «Bağlı xaric» qaydasına istisna (2-ci siyahı bağlılardır).
    Filtrlər: months (1–24, defolt 2), satici, tehsilatci (boş | __none__ | id), problemsiz (1 | 0, defolt 1), diger ('' | none | nooverdue). */
 /* ---------- SMS-lər (sms_log; QAYDALAR 42) ----------
-   Dövr — göndərmə vaxtı (Bakı günü), filtrlər: növ, nəticə. Əhatə: müqavilənin əhatəsi. «Yenidən göndərildi» — uğurlu təkrar cəhd varsa. */
+   Dövr — göndərmə vaxtı (Bakı günü), filtrlər: növ, nəticə. Əhatə: müqavilənin əhatəsi; satış SMS-i (müqavilə hələ yoxdur) — sahə satışının
+   əhatəsi (satıcı, authz_field_sale_scope). «Yenidən göndərildi» — uğurlu təkrar cəhd varsa. */
 if ($report === 'sms') {
     $from = report_date_param('from');
     $to = report_date_param('to');
@@ -622,22 +623,27 @@ if ($report === 'sms') {
     if ($nov !== '' && !isset(SMS_TYPES[$nov])) { fail(400, 'Növ düzgün deyil'); }
     $stt = (string) ($_GET['status'] ?? '');
     if ($stt !== '' && !in_array($stt, ['sent', 'failed', 'skipped'], true)) { fail(400, 'Nəticə düzgün deyil'); }
+    fs_ensure($pdo);
     [$cSql, $params] = authz_contract_scope($ctx, 'c', 'sc');
+    [$fSql, $fParams] = authz_field_sale_scope($ctx, 'fs', 'sf');
+    $params = array_merge($params, $fParams);
     // Bakı = UTC+4 (yay vaxtı yoxdur): günün sərhədləri UTC-də
     $params[':uf'] = (new DateTime($from . ' 00:00:00'))->modify('-4 hours')->format('Y-m-d H:i:s');
     $params[':ut'] = (new DateTime($to . ' 00:00:00'))->modify('+1 day')->modify('-4 hours')->format('Y-m-d H:i:s');
-    $w = ["l.createdAt >= :uf", "l.createdAt < :ut", $cSql];
+    $w = ["l.createdAt >= :uf", "l.createdAt < :ut", "((c.id IS NOT NULL AND $cSql) OR (c.id IS NULL AND fs.id IS NOT NULL AND $fSql))"];
     if ($nov !== '') { $w[] = 'l.nov = :nov'; $params[':nov'] = $nov; }
     if ($stt !== '') { $w[] = 'l.status = :stt'; $params[':stt'] = $stt; }
-    $st = $pdo->prepare("SELECT l.*, c.nomre, cu.soyad, cu.ad, cu.ataAdi, p.collectorId,
+    $st = $pdo->prepare("SELECT l.*, c.nomre, cu.soyad, cu.ad, cu.ataAdi, p.collectorId, fs.fin AS fsFin,
             (SELECT COUNT(*) FROM sms_log r WHERE r.retryOf = l.id AND r.status = 'sent') AS resent
-        FROM sms_log l JOIN contracts c ON c.id = l.contractId LEFT JOIN customers cu ON cu.id = l.customerId LEFT JOIN payments p ON p.id = l.paymentId
+        FROM sms_log l LEFT JOIN contracts c ON c.id = l.contractId LEFT JOIN field_sales fs ON fs.id = l.fieldSaleId
+            LEFT JOIN customers cu ON cu.id = l.customerId LEFT JOIN payments p ON p.id = l.paymentId
         WHERE " . implode(' AND ', $w) . " ORDER BY l.createdAt ASC");
     $st->execute($params);
     $rows = [];
     foreach ($st->fetchAll() as $r) {
         $rows[] = ['id' => $r['id'], 'at' => (new DateTime($r['createdAt'], new DateTimeZone('UTC')))->setTimezone(new DateTimeZone('Asia/Baku'))->format('Y-m-d H:i'),
-            'nov' => $r['nov'], 'contract' => (string) $r['contractId'], 'no' => (string) $r['nomre'], 'customer' => audit_full_name($r), 'msisdn' => (string) ($r['msisdn'] ?? ''),
+            'nov' => $r['nov'], 'contract' => (string) $r['contractId'], 'no' => (string) $r['nomre'],
+            'customer' => trim(audit_full_name($r)) !== '' ? audit_full_name($r) : ((string) ($r['fsFin'] ?? '') !== '' ? 'FİN ' . $r['fsFin'] : ''), 'msisdn' => (string) ($r['msisdn'] ?? ''),
             'metn' => (string) ($r['metn'] ?? ''), 'parts' => (int) $r['parts'], 'status' => $r['status'], 'reason' => (string) ($r['errorText'] ?? ''),
             'user' => (string) ($r['username'] ?? ''), 'col' => (string) ($r['collectorId'] ?? ''), 'retry' => $r['retryOf'] !== null && $r['retryOf'] !== '', 'resent' => (int) $r['resent'] > 0];
     }

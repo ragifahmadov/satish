@@ -5,7 +5,7 @@
 //   POST sms-api.php?op=template-save {id?, nov, ad, metn, aktiv}   — Dəyişiklik
 //   POST sms-api.php?op=template-delete {id}                      — Silmə
 //   GET  sms-api.php?op=bans                       — qadağalar (ekran «SMS qadağaları» → Baxış)
-//   POST sms-api.php?op=ban-save {id?, scope, targetId, tPayment, tOverdue, tAds, qeyd} — Dəyişiklik
+//   POST sms-api.php?op=ban-save {id?, scope, targetId, tPayment, tOverdue, tAds, tSale, qeyd} — Dəyişiklik
 //   POST sms-api.php?op=ban-delete {id}                           — Dəyişiklik
 //   POST sms-api.php?op=resend {id}                — uğursuz SMS-i yenidən göndər (hesabat «SMS-lər» → Baxış + «Uğursuz SMS-i yenidən göndərmək»)
 // Hər yazı loga əsas işlə EYNİ tranzaksiyada (audit_insert).
@@ -47,14 +47,14 @@ function sa_ban_label($pdo, $b) {
 }
 function sa_types_text($b) {
     $o = [];
-    foreach (['tPayment' => 'Ödəniş', 'tOverdue' => 'Gecikmə', 'tAds' => 'Reklam'] as $k => $l) { if ((int) $b[$k] === 1) $o[] = $l; }
+    foreach (['tPayment' => 'Ödəniş', 'tOverdue' => 'Gecikmə', 'tAds' => 'Reklam', 'tSale' => 'Satış'] as $k => $l) { if ((int) ($b[$k] ?? 0) === 1) $o[] = $l; }
     return implode(', ', $o);
 }
 
 if ($method === 'GET' && $op === 'status') {
     if (!authz_can($ctx, 'sms-templates', 1) && !authz_can($ctx, 'sms-bans', 1) && !authz_can($ctx, 'report-sms', 1)) sa_need($pdo, $ctx, 'sms-templates', 1, 'status');
     $c = sms_config();
-    sa_out(['configured' => $c['ok'], 'types' => SMS_TYPES, 'vars' => SMS_VARS, 'maxLen' => SMS_MAX_LEN]);
+    sa_out(['configured' => $c['ok'], 'types' => SMS_TYPES, 'vars' => SMS_VARS, 'saleVars' => SMS_SALE_VARS, 'maxLen' => SMS_MAX_LEN]);
 }
 if ($method === 'GET' && $op === 'templates') {
     sa_need($pdo, $ctx, 'sms-templates', 1, 'şablonlar');
@@ -66,7 +66,7 @@ if ($method === 'GET' && $op === 'bans') {
     $out = [];
     foreach ($pdo->query("SELECT * FROM sms_bans ORDER BY createdAt")->fetchAll() as $b) {
         $out[] = ['id' => $b['id'], 'scope' => $b['scope'], 'targetId' => (string) ($b['targetId'] ?? ''), 'label' => sa_ban_label($pdo, $b),
-            'tPayment' => (int) $b['tPayment'] === 1, 'tOverdue' => (int) $b['tOverdue'] === 1, 'tAds' => (int) $b['tAds'] === 1,
+            'tPayment' => (int) $b['tPayment'] === 1, 'tOverdue' => (int) $b['tOverdue'] === 1, 'tAds' => (int) $b['tAds'] === 1, 'tSale' => (int) ($b['tSale'] ?? 0) === 1,
             'qeyd' => (string) ($b['qeyd'] ?? ''), 'createdBy' => (string) ($b['createdBy'] ?? ''), 'createdAt' => (string) $b['createdAt']];
     }
     sa_out(['rows' => $out]);
@@ -85,8 +85,8 @@ if ($op === 'template-save') {
     if ($ad === '' || mb_strlen($ad) > 100) fail(400, 'Şablonun adı boş ola bilməz (ən çox 100 simvol).');
     $metn = trim((string) ($body['metn'] ?? ''));
     if ($metn === '') fail(400, 'Mətn boş ola bilməz.');
-    $unk = sms_unknown_vars($metn);
-    if ($unk) fail(400, 'Naməlum dəyişən: {' . implode('}, {', $unk) . '}. İcazə verilənlər: {' . implode('}, {', SMS_VARS) . '}.');
+    $unk = sms_unknown_vars($metn, $nov);
+    if ($unk) fail(400, 'Naməlum dəyişən: {' . implode('}, {', $unk) . '}. İcazə verilənlər: {' . implode('}, {', sms_type_vars($nov)) . '}.');
     if (strlen(sms_translit($metn)) > SMS_MAX_LEN) fail(400, 'Mətn çox uzundur (latın hərfləri ilə ' . strlen(sms_translit($metn)) . ' > ' . SMS_MAX_LEN . ' simvol).');
     $aktiv = sa_bool($body['aktiv'] ?? 1);
     $id = (string) ($body['id'] ?? '');
@@ -101,9 +101,9 @@ if ($op === 'template-save') {
     $pdo->beginTransaction();
     try {
         $off = [];
-        if ($nov === 'payment' && $aktiv) {   // ödəniş üçün yalnız BİR aktiv şablon
-            $o = $pdo->prepare("SELECT id, ad FROM sms_templates WHERE nov = 'payment' AND aktiv = 1 AND id <> ?"); $o->execute([$id]); $off = $o->fetchAll();
-            $pdo->prepare("UPDATE sms_templates SET aktiv = 0, updatedAt = ? WHERE nov = 'payment' AND aktiv = 1 AND id <> ?")->execute([$now, $id]);
+        if (in_array($nov, ['payment', 'sale'], true) && $aktiv) {   // ödəniş və satış üçün yalnız BİR aktiv şablon
+            $o = $pdo->prepare("SELECT id, ad FROM sms_templates WHERE nov = ? AND aktiv = 1 AND id <> ?"); $o->execute([$nov, $id]); $off = $o->fetchAll();
+            $pdo->prepare("UPDATE sms_templates SET aktiv = 0, updatedAt = ? WHERE nov = ? AND aktiv = 1 AND id <> ?")->execute([$now, $nov, $id]);
         }
         if ($old) {
             $pdo->prepare("UPDATE sms_templates SET ad = ?, metn = ?, aktiv = ?, updatedAt = ? WHERE id = ?")->execute([$ad, $metn, $aktiv, $now, $id]);
@@ -120,7 +120,7 @@ if ($op === 'template-save') {
         }
         foreach ($off as $x) {
             audit_insert($pdo, ['action' => 'UPDATE', 'entity' => 'sms_templates', 'entityId' => $x['id'], 'entityLabel' => $x['ad'],
-                'summary' => 'SMS şablonu passiv oldu (ödəniş üçün yalnız bir aktiv şablon): ' . $x['ad'], 'changes' => [['l' => 'Aktiv', 'o' => 'Bəli', 'n' => 'Xeyr']]]);
+                'summary' => 'SMS şablonu passiv oldu (' . mb_strtolower(SMS_TYPES[$nov]) . ' üçün yalnız bir aktiv şablon): ' . $x['ad'], 'changes' => [['l' => 'Aktiv', 'o' => 'Bəli', 'n' => 'Xeyr']]]);
         }
         $pdo->commit();
     } catch (Throwable $e) { $pdo->rollBack(); throw $e; }
@@ -149,8 +149,9 @@ if ($op === 'ban-save') {
         $chk = $pdo->prepare("SELECT 1 FROM `$t` WHERE id = ?"); $chk->execute([$tid]);
         if (!$chk->fetchColumn()) fail(400, ($scope === 'customer' ? 'Müştəri' : 'Təhsilatçı') . ' tapılmadı.');
     }
-    $tp = sa_bool($body['tPayment'] ?? 0); $to = sa_bool($body['tOverdue'] ?? 0); $ta = sa_bool($body['tAds'] ?? 0);
-    if (!$tp && !$to && !$ta) fail(400, 'Ən azı bir SMS növünü işarələyin.');
+    $tp = sa_bool($body['tPayment'] ?? 0); $to = sa_bool($body['tOverdue'] ?? 0); $ta = sa_bool($body['tAds'] ?? 0); $ts = sa_bool($body['tSale'] ?? 0);
+    if ($scope === 'collector') $ts = 0;   // təhsilatçı qadağası yalnız onun qəbul etdiyi ödənişlərə aiddir
+    if (!$tp && !$to && !$ta && !$ts) fail(400, 'Ən azı bir SMS növünü işarələyin.');
     $qeyd = mb_substr(trim((string) ($body['qeyd'] ?? '')), 0, 250);
     $id = (string) ($body['id'] ?? '');
     if ($id === '') {   // eyni hədəfə ikinci qadağa — mövcudu yenilənir
@@ -160,20 +161,20 @@ if ($op === 'ban-save') {
     }
     $old = null;
     if ($id !== '') { $st = $pdo->prepare("SELECT * FROM sms_bans WHERE id = ?"); $st->execute([$id]); $old = $st->fetch(); if (!$old) fail(404, 'Qadağa tapılmadı.'); }
-    $new = ['scope' => $scope, 'targetId' => $tid, 'tPayment' => $tp, 'tOverdue' => $to, 'tAds' => $ta];
+    $new = ['scope' => $scope, 'targetId' => $tid, 'tPayment' => $tp, 'tOverdue' => $to, 'tAds' => $ta, 'tSale' => $ts];
     $label = sa_ban_label($pdo, $new);
     $pdo->beginTransaction();
     try {
         if ($old) {
             if ($old['scope'] !== $scope || (string) $old['targetId'] !== (string) $tid) throw new RuntimeException('Qadağanın hədəfi dəyişdirilə bilməz.');
-            $pdo->prepare("UPDATE sms_bans SET tPayment = ?, tOverdue = ?, tAds = ?, qeyd = ? WHERE id = ?")->execute([$tp, $to, $ta, $qeyd, $id]);
+            $pdo->prepare("UPDATE sms_bans SET tPayment = ?, tOverdue = ?, tAds = ?, tSale = ?, qeyd = ? WHERE id = ?")->execute([$tp, $to, $ta, $ts, $qeyd, $id]);
             audit_insert($pdo, ['action' => 'UPDATE', 'entity' => 'sms_bans', 'entityId' => $id, 'entityLabel' => $label,
                 'summary' => 'SMS qadağası dəyişdi — ' . $label . ': ' . sa_types_text($new),
                 'changes' => [['l' => 'Növlər', 'o' => sa_types_text($old), 'n' => sa_types_text($new)], ['l' => 'Qeyd', 'o' => (string) $old['qeyd'], 'n' => $qeyd]]]);
         } else {
             $id = make_uuid();
-            $pdo->prepare("INSERT INTO sms_bans (id, scope, targetId, tPayment, tOverdue, tAds, qeyd, createdBy, createdAt) VALUES (?,?,?,?,?,?,?,?,?)")
-                ->execute([$id, $scope, $tid, $tp, $to, $ta, $qeyd, (string) ($ctx['username'] ?? ''), $now]);
+            $pdo->prepare("INSERT INTO sms_bans (id, scope, targetId, tPayment, tOverdue, tAds, tSale, qeyd, createdBy, createdAt) VALUES (?,?,?,?,?,?,?,?,?,?)")
+                ->execute([$id, $scope, $tid, $tp, $to, $ta, $ts, $qeyd, (string) ($ctx['username'] ?? ''), $now]);
             audit_insert($pdo, ['action' => 'CREATE', 'entity' => 'sms_bans', 'entityId' => $id, 'entityLabel' => $label,
                 'summary' => 'SMS qadağası — ' . $label . ': ' . sa_types_text($new), 'changes' => [['l' => 'Növlər', 'n' => sa_types_text($new)], ['l' => 'Qeyd', 'n' => $qeyd]]]);
         }
@@ -203,15 +204,22 @@ if ($op === 'resend') {
     }
     $st = $pdo->prepare("SELECT * FROM sms_log WHERE id = ?"); $st->execute([(string) ($body['id'] ?? '')]); $l = $st->fetch();
     if (!$l) fail(404, 'SMS tapılmadı.');
-    // əhatə: müqavilə istifadəçinin əhatəsində olmalıdır
-    [$cSql, $cP] = authz_contract_scope($ctx, 'c', 'rs');
-    $sc = $pdo->prepare("SELECT 1 FROM contracts c WHERE c.id = :cid AND $cSql"); $sc->execute(array_merge($cP, [':cid' => (string) $l['contractId']]));
-    if (!$sc->fetchColumn()) fail(403, 'Bu müqavilə əhatənizdə deyil.');
+    // əhatə: müqavilə (satış SMS-ində — sahə satışı) istifadəçinin əhatəsində olmalıdır
+    if ((string) ($l['fieldSaleId'] ?? '') !== '' && (string) ($l['contractId'] ?? '') === '') {
+        [$fSql, $fP] = authz_field_sale_scope($ctx, 'fs', 'rf');
+        fs_ensure($pdo);
+        $sc = $pdo->prepare("SELECT 1 FROM field_sales fs WHERE fs.id = :fid AND $fSql"); $sc->execute(array_merge($fP, [':fid' => (string) $l['fieldSaleId']]));
+        if (!$sc->fetchColumn()) fail(403, 'Bu satış əhatənizdə deyil.');
+    } else {
+        [$cSql, $cP] = authz_contract_scope($ctx, 'c', 'rs');
+        $sc = $pdo->prepare("SELECT 1 FROM contracts c WHERE c.id = :cid AND $cSql"); $sc->execute(array_merge($cP, [':cid' => (string) $l['contractId']]));
+        if (!$sc->fetchColumn()) fail(403, 'Bu müqavilə əhatənizdə deyil.');
+    }
     if ($l['status'] !== 'failed') fail(409, 'Yalnız «göndərilmədi» statuslu SMS yenidən göndərilə bilər.');
     $dn = $pdo->prepare("SELECT 1 FROM sms_log WHERE retryOf = ? AND status = 'sent'"); $dn->execute([$l['id']]);
     if ($dn->fetchColumn()) fail(409, 'Bu SMS artıq yenidən göndərilib.');
     $e = ['nov' => $l['nov'], 'contractId' => $l['contractId'], 'customerId' => $l['customerId'], 'paymentId' => $l['paymentId'], 'msisdn' => $l['msisdn'],
-        'metn' => $l['metn'], 'parts' => (int) $l['parts'], 'retryOf' => $l['id']];
+        'metn' => $l['metn'], 'parts' => (int) $l['parts'], 'retryOf' => $l['id'], 'fieldSaleId' => $l['fieldSaleId'] ?? null];
     $c = $pdo->prepare("SELECT collectorId FROM payments WHERE id = ?"); $c->execute([(string) $l['paymentId']]);
     $why = sms_banned($pdo, $l['nov'], (string) $l['customerId'], (string) $c->fetchColumn());
     if ($why !== '') { $e['status'] = 'skipped'; $e['errorText'] = $why; $nid = sms_log_write($pdo, $ctx, $e); sa_out(['status' => 'skipped', 'text' => 'Göndərilmədi: ' . $why, 'id' => $nid]); }

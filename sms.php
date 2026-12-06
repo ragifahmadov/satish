@@ -6,13 +6,18 @@
 //    Boşdursa SMS göndərilmir — «provayder qurulmayıb» kimi qeyd olunur. SMS_URL — yalnız test üçün (defolt SmileSMS ünvanı).
 //  * Hərfli göndərən adı yalnız 7-bit SMS-i dəstəkləyir → mətn MƏCBURİ latın hərflərinə çevrilir; 1 SMS = 160, uzun — 153-lük hissələr; ≤ 612.
 //  * Nömrə: müştərinin «Əlaqə nömrəsi 1»; 994 + 9 rəqəm, mobil operator kodu (10, 50, 51, 55, 60, 70, 77, 99); yoxsa göndərilmir.
-//  * Qadağalar növ üzrədir (payment / overdue / ads): ümumi, müştəri üzrə, təhsilatçı üzrə (həmin təhsilatçının QƏBUL ETDİYİ ödəniş).
+//  * Qadağalar növ üzrədir (payment / overdue / ads / sale): ümumi, müştəri üzrə, təhsilatçı üzrə (həmin təhsilatçının QƏBUL ETDİYİ ödəniş).
+//  * Satış SMS-i (növ 'sale', QAYDALAR 44): «Satış (mobil)» ekranında satış yazılandan sonra daxil edilmiş nömrəyə (field_sales.php).
 //  * Ödəniş SMS-i: YALNIZ Təhsilat (mobil) ekranından qəbul olunan ödəniş (viaMobile + «Təhsilat (mobil)» → Dəyişiklik), ödəniş
 //    yazılandan SONRA; ödəniş həmişə qalır; bir ödənişə bir SMS (sms_log-da həmin ödəniş üçün sətir varsa yenidən göndərilmir).
 //  * Hər SMS cəhdi sms_log-a (göndərildi / göndərilmədi / keçildi + səbəb) və dəyişiklik loguna (audit_event SMS) yazılır.
 
-const SMS_TYPES = ['payment' => 'Ödəniş', 'overdue' => 'Gecikmə', 'ads' => 'Reklam'];
+const SMS_TYPES = ['payment' => 'Ödəniş', 'overdue' => 'Gecikmə', 'ads' => 'Reklam', 'sale' => 'Satış'];
 const SMS_VARS = ['ad', 'soyad', 'tam_ad', 'muqavile', 'tarix', 'mebleg', 'qaliq', 'qrafik_borc', 'gecikme_ay'];
+// Satış SMS-inin dəyişənləri (müqavilə hələ yoxdur): {mebleg} = satış məbləği, {xidmet} = xidmət/çatdırılma, {cemi} = ikisinin cəmi
+const SMS_SALE_VARS = ['fin', 'tarix', 'mebleg', 'xidmet', 'cemi', 'satici'];
+const SMS_BAN_COLS = ['payment' => 'tPayment', 'overdue' => 'tOverdue', 'ads' => 'tAds', 'sale' => 'tSale'];
+function sms_type_vars($nov) { return $nov === 'sale' ? SMS_SALE_VARS : SMS_VARS; }
 const SMS_MOBILE_CODES = ['10', '50', '51', '55', '60', '70', '77', '99'];
 const SMS_MAX_LEN = 612;
 const SMS_DEFAULT_URL = 'https://html.smilesms.az:8443/SmileWS2/webSmppBulk.jsp';
@@ -47,6 +52,10 @@ function sms_ensure($pdo) {
         errorText VARCHAR(255) NULL, providerId VARCHAR(40) NULL, userId VARCHAR(36) NULL, username VARCHAR(100) NULL, retryOf CHAR(36) NULL, opId CHAR(36) NULL)" . $cs);
     try { $pdo->query("SELECT opId FROM sms_log WHERE 1 = 0"); }      // 1-ci mərhələdə yaranmış cədvələ toplu göndərmə sütunu
     catch (Throwable $e) { $pdo->exec("ALTER TABLE sms_log ADD COLUMN opId CHAR(36) NULL"); }
+    try { $pdo->query("SELECT fieldSaleId FROM sms_log WHERE 1 = 0"); }   // satış SMS-i (sahə satışı; müqavilə hələ yoxdur)
+    catch (Throwable $e) { $pdo->exec("ALTER TABLE sms_log ADD COLUMN fieldSaleId CHAR(36) NULL"); }
+    try { $pdo->query("SELECT tSale FROM sms_bans WHERE 1 = 0"); }        // satış SMS-i qadağası
+    catch (Throwable $e) { $pdo->exec("ALTER TABLE sms_bans ADD COLUMN tSale TINYINT NOT NULL DEFAULT 0"); }
     $done = true;
 }
 
@@ -70,9 +79,9 @@ function sms_msisdn($phone) {
 }
 
 // Şablonda naməlum dəyişənlər (yoxlama üçün)
-function sms_unknown_vars($tpl) {
+function sms_unknown_vars($tpl, $nov = 'payment') {
     preg_match_all('/\{([a-z_]+)\}/', (string) $tpl, $m);
-    return array_values(array_diff(array_unique($m[1]), SMS_VARS));
+    return array_values(array_diff(array_unique($m[1]), sms_type_vars($nov)));
 }
 function sms_render($tpl, $vars) {
     $out = preg_replace_callback('/\{([a-z_]+)\}/', function ($m) use ($vars) { return array_key_exists($m[1], $vars) ? (string) $vars[$m[1]] : $m[0]; }, (string) $tpl);
@@ -100,7 +109,7 @@ function sms_contract_vars($pdo, $contractId) {
 
 // Qadağa varmı? Səbəb mətni və ya ''
 function sms_banned($pdo, $type, $customerId, $collectorId) {
-    $f = ['payment' => 'tPayment', 'overdue' => 'tOverdue', 'ads' => 'tAds'][$type];
+    $f = SMS_BAN_COLS[$type];
     $st = $pdo->prepare("SELECT scope FROM sms_bans WHERE $f = 1 AND (scope = 'all' OR (scope = 'customer' AND targetId = ?) OR (scope = 'collector' AND targetId = ?))");
     $st->execute([(string) $customerId, (string) $collectorId]);
     $s = $st->fetchAll(PDO::FETCH_COLUMN);
@@ -143,14 +152,14 @@ function sms_http_send($msisdn, $text) {
 // $audit = false — toplu göndərmədə: hər SMS ayrıca loga yazılmır, hissə üzrə bir xülasə (SMS_BULK, eyni opId)
 function sms_log_write($pdo, $ctx, $e, $audit = true) {
     $id = make_uuid();
-    $pdo->prepare("INSERT INTO sms_log (id, createdAt, nov, contractId, customerId, paymentId, msisdn, metn, parts, status, errorCode, errorText, providerId, userId, username, retryOf, opId)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")->execute([$id, gmdate('Y-m-d H:i:s'), $e['nov'], $e['contractId'] ?? null, $e['customerId'] ?? null, $e['paymentId'] ?? null,
+    $pdo->prepare("INSERT INTO sms_log (id, createdAt, nov, contractId, customerId, paymentId, msisdn, metn, parts, status, errorCode, errorText, providerId, userId, username, retryOf, opId, fieldSaleId)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")->execute([$id, gmdate('Y-m-d H:i:s'), $e['nov'], $e['contractId'] ?? null, $e['customerId'] ?? null, $e['paymentId'] ?? null,
         $e['msisdn'] ?? null, $e['metn'] ?? null, (int) ($e['parts'] ?? 0), $e['status'], $e['errorCode'] ?? null, isset($e['errorText']) ? mb_substr($e['errorText'], 0, 250) : null,
-        $e['providerId'] ?? null, (string) ($ctx['id'] ?? ''), (string) ($ctx['username'] ?? ''), $e['retryOf'] ?? null, $e['opId'] ?? null]);
+        $e['providerId'] ?? null, (string) ($ctx['id'] ?? ''), (string) ($ctx['username'] ?? ''), $e['retryOf'] ?? null, $e['opId'] ?? null, $e['fieldSaleId'] ?? null]);
     if (!$audit) return $id;
     $lbl = ['sent' => 'göndərildi', 'failed' => 'göndərilmədi', 'skipped' => 'keçildi'][$e['status']];
     audit_event($pdo, 'SMS', 'SMS (' . SMS_TYPES[$e['nov']] . ') ' . $lbl . ($e['msisdn'] ?? '' ? ': ' . $e['msisdn'] : '') . (!empty($e['errorText']) ? ' — ' . $e['errorText'] : ''),
-        ['entity' => 'sms_log', 'entityId' => $id, 'contractId' => $e['contractId'] ?? null]);
+        ['entity' => 'sms_log', 'entityId' => $id, 'contractId' => $e['contractId'] ?? null]);   // satış SMS-ində müqavilə yoxdur (fieldSaleId sms_log-da)
     return $id;
 }
 

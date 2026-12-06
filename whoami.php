@@ -16,4 +16,5 @@ echo json_encode([
     'extras' => $u['extras'],
     'scopeMode' => $u['scopeMode'],
     'collectorId' => $u['collectorId'] ?? null,   // təhsilatçıya bağlıdırsa brauzer mobil səhifəyə keçir
+    'salespersonId' => $u['salespersonId'] ?? null,   // satıcıya bağlıdırsa — mobil satış səhifəsi (satis.php)
 ]);

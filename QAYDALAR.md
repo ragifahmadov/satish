@@ -243,3 +243,17 @@ Bu fayl brauzerdən açılmır (`.htaccess`). Yeni ekran/hesabat/skript əlavə 
    eyni opId daxilində təkrar göndərmir; hamıya aid provayder xətası (login, balans, qurulmayıb) olanda qalanları dayandırılır. Hər SMS
    `sms_log`-da (opId ilə), dəyişiklik loguna hər hissə üçün bir `SMS_BULK` xülasəsi (eyni opId — logda bir əməliyyat). Alıcılar siyahısı
    Excel-ə (export açarı `sms-bulk`).
+44. **Satış (mobil) — 1-ci mərhələ** (`satis.php`, `satis-api.php`, qaydalar `field_sales.php`; cədvəllər `field_sales`, `field_sale_photos` —
+   $SCHEMA-da deyil, avtomatik yaranır; plan `claude/PLAN-SATIS-MOBIL.md`). Ekran `sales-mobile`: Baxış — ekran və FİN yoxlaması, Dəyişiklik —
+   satışı yazmaq. Yazmaq üçün istifadəçi SATICIYA BAĞLI olmalıdır (`users.salespersonId`, «Səlahiyyətlər» → «Bağlı satıcı»): satıcı
+   brauzerdən gəlmir, kontekstdən götürülür; bağlı istifadəçinin əhatəsi MƏCBURİDİR (yalnız öz satıcısı), girişdə birbaşa `satis.php`-yə
+   keçir; eyni istifadəçi həm təhsilatçıya, həm satıcıya bağlana bilməz. Sahələr: FİN (7 simvol), mobil nömrə (994 + mobil kod; `0XXXXXXXXX`
+   kimi saxlanır), satış > 0, xidmət/çatdırılma ≥ 0, vəsiqənin ÖN tərəfinin şəkli (JPEG/PNG ≤ 3 MB, brauzerdə ≤ 1600 px-ə kiçildilir) və
+   konum (GPS) — MƏCBURİ; tarix — həmişə bu gün (Bakı); təsdiq ekranından sonra yazılır; `clientId` ilə təkrar yazılmır. FİN üzrə
+   yoxlama (`op=lookup`) — bazadakı müştərinin adı, gecikmiş (qrafik) borcu, nömrə fərqi — YALNIZ xəbərdarlıq; bu, müqavilə əhatəsinə
+   şüurlu istisnadır (dəqiq FİN ilə yalnız bu yığcam məlumat, siyahı/axtarış yoxdur). Yazı və log (`FIELD_SALE`, şəkilsiz) eyni
+   tranzaksiyada; şəkil ayrıca cədvəldə, açıq link yoxdur. Sahə satışı (status `new`) müqavilə DEYİL — heç bir hesabata düşmür; ofis
+   yoxlaması, müştəri/müqavilənin yaradılması (məbləğ = satış + xidmət, ilkin ödəniş = xidmət, borc = satış) — 2-ci mərhələ.
+   **Satış SMS-i** — SMS növü `sale` (yalnız bir aktiv şablon; dəyişənlər {fin} {tarix} {mebleg}=satış {xidmet} {cemi} {satici}), satış commit
+   olandan SONRA daxil edilmiş nömrəyə; qadağa növü «Satış» (ümumi və müştəri üzrə); `sms_log.fieldSaleId`; «SMS-lər» hesabatında satış
+   SMS-i sahə satışının əhatəsi (satıcı) ilə görünür.

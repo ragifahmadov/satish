@@ -3423,7 +3423,8 @@ function renderReportDebtorSales(){
 const MP_PAGE_SIZE=50;
 /* ---- Plan dövrü (Cari ay planı və «Təhsilatçılar üzrə»; QAYDALAR 41): hesabat ayı (pid; boş = cari açıq ay) və ya tarix intervalı.
    Hesablama serverdədir (report-api.php → mp_period); brauzer yalnız seçimi göndərir. */
-function planPeriodDefaults(){ const t=bakuDateIso(), ms=t.slice(0,8)+'01'; const e=new Date(Date.UTC(+t.slice(0,4), +t.slice(5,7), 0)).toISOString().slice(0,10); return {pmode:'ay', pid:'', from:ms, to:e}; }
+// Defolt (istifadəçi qərarı 2026-12-06): rejim «Tarix intervalı», hər iki tarix — bu gün (Bakı)
+function planPeriodDefaults(){ const t=bakuDateIso(); return {pmode:'interval', pid:'', from:t, to:t}; }
 function planPeriodFieldsHtml(attr, f){
   const o=(v,l,sel)=>`<option value="${esc(v)}"${sel===v?' selected':''}>${esc(l)}</option>`;
   const list=(periodsData.periods||[]).slice().reverse();

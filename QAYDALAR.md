@@ -219,3 +219,4 @@ Bu fayl brauzerdən açılmır (`.htaccess`). Yeni ekran/hesabat/skript əlavə 
    tarixi dövrə düşən gündəlik hesabatların «Təhsilat məbləği», xərclər də dövr üzrə. Bağlı müqavilə yalnız dövrün başlanğıcından ƏVVƏL
    bağlanıbsa (status tarixi < başlanğıc) çıxarılır; dövrdə / sonra bağlananlar planda qalır. Seçilmiş dövr cavabda (`period`) qayıdır,
    ekranda və Excel-in «Məlumat» vərəqində («Dövr») yazılır. «Axtar» qaydası hər iki ekranda; hüquqlar dəyişmir.
+   Ekranda defolt: rejim «Tarix intervalı», hər iki tarix — bu gün (Bakı); «Filtrləri təmizlə» də buna qaytarır (server defoltu — parametrsiz sorğu — hesabat ayıdır).

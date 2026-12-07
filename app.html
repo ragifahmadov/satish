@@ -4724,6 +4724,7 @@ function smFilterDescription(f){
 async function searchSms(){
   const f=smFilters;
   if(!f.from || !f.to){ smR.err='Hər iki tarixi seçin.'; smR.applied=null; refreshSm(); return; }
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(f.from) || !/^\d{4}-\d{2}-\d{2}$/.test(f.to)){ smR.err='Tarixi dd.mm.yyyy formatında yazın (məs. '+fmtDate(bakuDateIso())+').'; smR.applied=null; refreshSm(); return; }
   if(f.from>f.to){ smR.err='Başlanğıc tarixi son tarixdən böyük ola bilməz.'; smR.applied=null; refreshSm(); return; }
   smR.applied=JSON.parse(JSON.stringify(f));
   const qs=Object.entries(smR.applied).filter(([k,v])=>v!=='').map(([k,v])=>k+'='+encodeURIComponent(v)).join('&');
@@ -4769,8 +4770,8 @@ function renderReportSms(){
     </div>
     <div class="card" style="padding:16px 18px;margin-bottom:14px;">
       <div class="filters">
-        <div class="field"><label>Tarixdən</label><input type="date" data-smfilter="from" value="${esc(f.from)}"></div>
-        <div class="field"><label>Tarixədək</label><input type="date" data-smfilter="to" value="${esc(f.to)}"></div>
+        <div class="field"><label>Tarixdən</label>${dmyInputHtml('smfilter','from',f.from)}</div>
+        <div class="field"><label>Tarixədək</label>${dmyInputHtml('smfilter','to',f.to)}</div>
         <div class="field"><label>Növ</label><select data-smfilter="nov">${o('','Hamısı',f.nov)}${Object.entries(SMS_TYPES).map(([k,l])=>o(k,l,f.nov)).join('')}</select></div>
         <div class="field"><label>Nəticə</label><select data-smfilter="status">${o('','Hamısı',f.status)}${Object.entries(SM_STATUS).map(([k,v])=>o(k,v[0],f.status)).join('')}</select></div>
       </div>
@@ -6311,7 +6312,7 @@ document.addEventListener('change', (e)=>{
   if(ds.rcfilter){ rcFilters[ds.rcfilter]=t.value; updateReportDirty('report-calls'); return; }
   if(ds.bcfilter){ bcFilters[ds.bcfilter]=t.value; updateReportDirty('closing'); return; }
   if(ds.enfilter){ enFilters[ds.enfilter]=t.value; updateReportDirty('discounts'); return; }
-  if(ds.smfilter){ smFilters[ds.smfilter]=t.value; updateReportDirty('sms'); return; }
+  if(ds.smfilter){ smFilters[ds.smfilter]=filterVal(t); updateReportDirty('sms'); return; }
   if(ds.fsfilter){ fsFilters[ds.fsfilter]=t.value; updateReportDirty('field-sales'); return; }
   if(ds.sbfilter){ sbFilters[ds.sbfilter]=t.value; updateReportDirty('sms-bulk'); return; }
   if(ds.sbSel){ if(t.checked) sbR.sel.add(ds.sbSel); else sbR.sel.delete(ds.sbSel); refreshSb(); return; }   // seçilən say və SMS sayı yenilənsin
@@ -6349,7 +6350,7 @@ document.addEventListener('keydown', (e)=>{
   if(ds.rcfilter!==undefined) rcFilters[ds.rcfilter]=e.target.value;
   if(ds.bcfilter!==undefined) bcFilters[ds.bcfilter]=e.target.value;
   if(ds.enfilter!==undefined) enFilters[ds.enfilter]=e.target.value;
-  if(ds.smfilter!==undefined) smFilters[ds.smfilter]=e.target.value;
+  if(ds.smfilter!==undefined) smFilters[ds.smfilter]=filterVal(e.target);
   if(ds.fsfilter!==undefined) fsFilters[ds.fsfilter]=e.target.value;
   if(ds.sbfilter!==undefined) sbFilters[ds.sbfilter]=e.target.value;
   if(ds.mpfilter!==undefined) mpFilters[ds.mpfilter]=filterVal(e.target);

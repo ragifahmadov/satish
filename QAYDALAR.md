@@ -232,7 +232,7 @@ Bu fayl brauzerdən açılmır (`.htaccess`). Yeni ekran/hesabat/skript əlavə 
    (`viaMobile` + «Təhsilat (mobil)» → Dəyişiklik, adi ödəniş), ödəniş yazılıb commit olandan SONRA, provayder gözləməsi ≤ 5 san.; ödəniş
    həmişə qalır; cavabda `_sms` (göndərildi / göndərilmədi / keçildi + səbəb); eyni ödənişə ikinci SMS yoxdur (clientId təkrarında əvvəlki
    nəticə). Hər cəhd `sms_log`-a və dəyişiklik loguna (`SMS`); şablon/qadağa dəyişiklikləri — eyni tranzaksiyada log. **Hesabat «SMS-lər»**
-   (`report-sms`, Excel + log, əhatə — müqavilə): göndərilməmiş SMS-i yenidən göndərmək — əlavə hüquq `sms-resend` (bir dəfə uğurla; qadağa
+   (`report-sms`, Excel + log, əhatə — müqavilə; tarix xanaları dd.mm.yyyy — `dmyInputHtml`): göndərilməmiş SMS-i yenidən göndərmək — əlavə hüquq `sms-resend` (bir dəfə uğurla; qadağa
    yenidən yoxlanır). Toplu göndərmə (Gecikmə / Reklam) — 2-ci mərhələ (`claude/PLAN-SMS.md`).
 43. **Toplu SMS (SMS 2-ci mərhələ)** (`sms-bulk-api.php`, `sms.php` → `sms_bulk_*`; ekran `sms-bulk`: Baxış — axtarış, Dəyişiklik — göndərmə;
    bağlı təhsilatçı istifadəçisinin girişi yoxdur). Şablon — aktiv «Gecikmə» və ya «Reklam». Axtarış müqavilə əhatəsindən keçir; filtrlər:

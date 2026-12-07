@@ -3459,8 +3459,30 @@ function planPeriodFieldsHtml(attr, f){
     <div class="field" id="${attr}-ay"${iv?' style="display:none;"':''}><label>Hesabat ayı</label>${list.length
       ?`<select data-${attr}="pid">${list.map(p=>o(p.id,p.ad+(p.status==='acik'?' (cari)':''),selPid)).join('')}</select>`
       :`<input type="text" value="Cari təqvim ayı (hesabat ayı yoxdur)" disabled>`}</div>
-    <div class="field" id="${attr}-from"${iv?'':' style="display:none;"'}><label>Tarixdən</label><input type="date" data-${attr}="from" value="${esc(f.from)}"></div>
-    <div class="field" id="${attr}-to"${iv?'':' style="display:none;"'}><label>Tarixədək</label><input type="date" data-${attr}="to" value="${esc(f.to)}"></div>`;
+    <div class="field" id="${attr}-from"${iv?'':' style="display:none;"'}><label>Tarixdən</label>${dmyInputHtml(attr,'from',f.from)}</div>
+    <div class="field" id="${attr}-to"${iv?'':' style="display:none;"'}><label>Tarixədək</label>${dmyInputHtml(attr,'to',f.to)}</div>`;
+}
+/* Tarix sahəsi dd.mm.yyyy formatında (brauzerin dilindən asılı deyil): mətn xanası (rəqəm yazanda nöqtələr özü qoyulur) + təqvim düyməsi.
+   Filtrdə ISO (yyyy-mm-dd) saxlanılır; səhv yazılmış tarix «?» ilə saxlanılır və «Axtar»da xəta verir. */
+function dmyToIso(v){
+  const m=/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/.exec(String(v||'').trim()); if(!m) return '';
+  const d=+m[1], mo=+m[2], y=+m[3], dt=new Date(Date.UTC(y,mo-1,d));
+  if(dt.getUTCFullYear()!==y || dt.getUTCMonth()!==mo-1 || dt.getUTCDate()!==d) return '';
+  return y+'-'+String(mo).padStart(2,'0')+'-'+String(d).padStart(2,'0');
+}
+function dmyFromIso(iso){ return /^\d{4}-\d{2}-\d{2}$/.test(iso||'')?fmtDate(iso):(String(iso||'').startsWith('?')?String(iso).slice(1):''); }
+function dmyInputHtml(attr,key,iso){
+  return `<div style="position:relative;"><input type="text" data-${attr}="${key}" data-dmy="1" inputmode="numeric" maxlength="10" placeholder="dd.mm.yyyy" autocomplete="off" value="${esc(dmyFromIso(iso))}" style="padding-right:38px;">
+    <button type="button" class="iconbtn" data-action="dmy-pick" data-attr="${attr}" data-key="${key}" title="Təqvim" tabindex="-1" style="position:absolute;right:3px;top:50%;transform:translateY(-50%);width:30px;height:30px;border:none;background:transparent;">${ICONS.calendar}</button>
+    <input type="date" data-dmy-picker="${attr}:${key}" tabindex="-1" aria-hidden="true" style="position:absolute;right:0;bottom:0;width:1px;height:1px;opacity:0;pointer-events:none;border:0;padding:0;"></div>`;
+}
+// Filtr dəyəri: dd.mm.yyyy xanasından ISO (səhvdirsə «?» + yazılan), digər xanalardan olduğu kimi
+function filterVal(el){ if(!el.dataset.dmy) return el.value; const v=el.value.trim(); if(v==='') return ''; const iso=dmyToIso(v); if(iso && el.value!==fmtDate(iso)) el.value=fmtDate(iso); return iso||('?'+v); }
+// Yazarkən: yalnız rəqəmlər, nöqtələr özü (dd.mm.yyyy)
+function dmyMask(el){
+  const d=el.value.replace(/\D/g,'').slice(0,8);
+  const v=d.length>4?d.slice(0,2)+'.'+d.slice(2,4)+'.'+d.slice(4):(d.length>2?d.slice(0,2)+'.'+d.slice(2):d);
+  if(v!==el.value) el.value=v;
 }
 function planPeriodToggle(attr, mode){
   const iv=mode==='interval';
@@ -3471,6 +3493,7 @@ function planPeriodToggle(attr, mode){
 function planPeriodError(f){
   if(f.pmode!=='interval') return '';
   if(!f.from || !f.to) return 'Hər iki tarixi seçin.';
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(f.from) || !/^\d{4}-\d{2}-\d{2}$/.test(f.to)) return 'Tarixi dd.mm.yyyy formatında yazın (məs. '+fmtDate(bakuDateIso())+').';
   if(f.from>f.to) return 'Başlanğıc tarixi son tarixdən böyük ola bilməz.';
   const l=new Date(f.from+'T00:00:00Z'); l.setUTCMonth(l.getUTCMonth()+12); l.setUTCDate(l.getUTCDate()-1);
   if(f.to>l.toISOString().slice(0,10)) return 'İnterval ən çox 12 ay ola bilər.';
@@ -6070,6 +6093,11 @@ document.addEventListener('click', async (e)=>{
   if(action==='bc-reset'){ resetBcFilters(); renderReportClosing(); return; }
   if(action==='en-reset'){ resetEnFilters(); renderReportDiscounts(); return; }
   if(action==='sm-reset'){ resetSmFilters(); renderReportSms(); return; }
+  if(action==='dmy-pick'){   // təqvim: gizli tarix xanasının seçicisini aç
+    const pk=document.querySelector(`[data-dmy-picker="${btn.dataset.attr}:${btn.dataset.key}"]`), el=document.querySelector(`[data-${btn.dataset.attr}="${btn.dataset.key}"][data-dmy]`);
+    if(pk){ const iso=el?dmyToIso(el.value):''; pk.value=iso||bakuDateIso(); try{ pk.showPicker(); }catch(e){ pk.focus(); pk.click(); } }
+    return;
+  }
   if(action==='fs-reset'){ resetFsFilters(); renderFieldSales(); return; }
   if(action==='fs-open'){ await withButtonLoading(btn, ()=>openFieldSale(btn.dataset.id)); return; }
   if(action==='fs-approve'){ await withButtonLoading(btn, ()=>fsDecide('approve')); return; }
@@ -6274,8 +6302,9 @@ document.addEventListener('change', (e)=>{
   if(ds.cfilter){ collFilters[ds.cfilter]=t.value; updateReportDirty('collections'); return; }
   if(ds.mselOpt==='collector'){ const v=t.value, sel=collFilters.collector.filter(x=>x!==v); if(t.checked) sel.push(v); collFilters.collector=sel; collMselSync(); return; }
   if(ds.dsfilter){ dsFilters[ds.dsfilter]=t.value; updateReportDirty('debtor-sales'); return; }
-  if(ds.mpfilter){ mpFilters[ds.mpfilter]=t.value; if(ds.mpfilter==='pmode') planPeriodToggle('mpfilter', t.value); updateReportDirty('monthly-plan'); return; }
-  if(ds.cpfilter){ cpFilters[ds.cpfilter]=t.value; if(ds.cpfilter==='pmode') planPeriodToggle('cpfilter', t.value); updateReportDirty('collector-plan'); return; }
+  if(ds.dmyPicker){ const [a,k]=ds.dmyPicker.split(':'), el=document.querySelector(`[data-${a}="${k}"][data-dmy]`); if(el && t.value){ el.value=fmtDate(t.value); el.dispatchEvent(new Event('change',{bubbles:true})); } return; }
+  if(ds.mpfilter){ mpFilters[ds.mpfilter]=filterVal(t); if(ds.mpfilter==='pmode') planPeriodToggle('mpfilter', t.value); updateReportDirty('monthly-plan'); return; }
+  if(ds.cpfilter){ cpFilters[ds.cpfilter]=filterVal(t); if(ds.cpfilter==='pmode') planPeriodToggle('cpfilter', t.value); updateReportDirty('collector-plan'); return; }
   if(ds.dpfilter){ dpFilters[ds.dpfilter]=t.value; updateReportDirty('debt-payments'); return; }
   if(ds.clofilter){ clOF[ds.clofilter]=t.value; updateReportDirty('calls-overdue'); return; }
   if(ds.clhfilter){ clHF[ds.clhfilter]=t.value; updateReportDirty('calls-history'); return; }
@@ -6323,14 +6352,15 @@ document.addEventListener('keydown', (e)=>{
   if(ds.smfilter!==undefined) smFilters[ds.smfilter]=e.target.value;
   if(ds.fsfilter!==undefined) fsFilters[ds.fsfilter]=e.target.value;
   if(ds.sbfilter!==undefined) sbFilters[ds.sbfilter]=e.target.value;
-  if(ds.mpfilter!==undefined) mpFilters[ds.mpfilter]=e.target.value;
-  if(ds.cpfilter!==undefined) cpFilters[ds.cpfilter]=e.target.value;
+  if(ds.mpfilter!==undefined) mpFilters[ds.mpfilter]=filterVal(e.target);
+  if(ds.cpfilter!==undefined) cpFilters[ds.cpfilter]=filterVal(e.target);
   if(ds.cfilter!==undefined) collFilters[ds.cfilter]=e.target.value;   // tarix sahəsi "change" verməmiş ola bilər
   if(ds.csfilter!==undefined && e.target.type!=='checkbox' && e.target.type!=='radio') csFilters[ds.csfilter]=e.target.value;
   const b=document.getElementById('report-search-'+key);
   if(b && !b.disabled) b.click();
 });
 document.addEventListener('input', (e)=>{
+  if(e.target && e.target.dataset && e.target.dataset.dmy){ dmyMask(e.target); return; }
   if(e.target && e.target.id==='st-metn'){ smsTplPreview(); return; }
   if(e.target && e.target.id==='sb-cust'){ smsBanCustSearch(e.target.value); return; }
   if(e.target && e.target.dataset && e.target.dataset.crCalc){ crUpdateCalc(); return; }

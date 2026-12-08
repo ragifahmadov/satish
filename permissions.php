@@ -62,6 +62,7 @@ function perm_extras() {
         'contract-status' => 'Müqavilə statusunu dəyişmək',
         'discount' => 'Endirim / borcun silinməsi',
         'sms-resend' => 'Uğursuz SMS-i yenidən göndərmək',
+        'period-write' => 'Bağlanmış aya yazmaq (yeni ödəniş, satış idxalı)',
     ];
 }
 

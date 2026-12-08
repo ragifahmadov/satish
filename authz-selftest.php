@@ -334,6 +334,11 @@ t('Sahə satışlarının yoxlanması: ekran reyestrdə; Baxış təsdiq edə bi
     && !authz_can(mk(['field-sales-review' => 1]), 'field-sales-review', 2) && in_array('fieldSaleId', perm_protected_columns('contracts'), true) && in_array('fieldSaleId', perm_protected_columns('customers'), true)
     && fs_contract_incomplete(['fieldSaleId' => 'x', 'nomre' => '', 'muddet' => 10]) && fs_contract_incomplete(['fieldSaleId' => 'x', 'nomre' => 'N1', 'muddet' => 0])
     && !fs_contract_incomplete(['fieldSaleId' => 'x', 'nomre' => 'N1', 'muddet' => 10]) && !fs_contract_incomplete(['fieldSaleId' => '', 'nomre' => '', 'muddet' => 0]));
+t('Bağlanmış aya yazmaq: hüquq reyestrdə; yalnız YENİ adi ödəniş (qaytarma/endirim/dəyişiklik yox)', isset(perm_extras()['period-write'])
+    && period_new_payment_allowed(mk([], ['period-write' => true]), 'payments', 'POST', ['emeliyyatNovu' => 'Ödəniş'])
+    && !period_new_payment_allowed(mk([], ['period-write' => true]), 'payments', 'POST', ['emeliyyatNovu' => 'Geri qaytarma'])
+    && !period_new_payment_allowed(mk([], ['period-write' => true]), 'payments', 'PUT', ['emeliyyatNovu' => 'Ödəniş'])
+    && !period_new_payment_allowed(mk(), 'payments', 'POST', ['emeliyyatNovu' => 'Ödəniş']));
 $smsC = sms_config();
 t('SMS: provayder ' . ($smsC['ok'] ? 'QURULUB (SMS_USER / SMS_PASS / SMS_NUMBER_ID var)' : 'QURULMAYIB — SMS göndərilməyəcək'), true);
 

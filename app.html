@@ -4402,11 +4402,12 @@ function renderPeriods(){
       <td class="actions" style="white-space:nowrap;">
         ${p.status==='acik'&&w?`<button class="btn btn-primary btn-sm" id="per-close-btn" data-action="per-close" data-id="${p.id}">Ayı bağla</button> `:''}
         ${w?`<button class="btn btn-ghost btn-sm" data-action="per-rename" data-id="${p.id}">Adı</button> `:''}
-        ${lastClosed&&p.id===lastClosed.id&&pd.canReopen?`<button class="btn btn-ghost btn-sm" id="per-reopen-btn" data-action="per-reopen" data-id="${p.id}">Yenidən aç</button>`:''}
+        ${lastClosed&&p.id===lastClosed.id&&pd.canReopen?`<button class="btn btn-ghost btn-sm" id="per-reopen-btn" data-action="per-reopen" data-id="${p.id}">Yenidən aç</button> `:''}
+        ${p.status==='bagli'&&pd.canReopen?`<button class="btn btn-ghost btn-sm" data-action="per-resnap" data-id="${p.id}" title="Bu aya sonradan yazılan ödəniş və satışlarla ayın yekununu yenidən hesabla">Yekunu yenidən hesabla</button>`:''}
       </td></tr>`).join('');
   setContent(`
     <div class="topbar"><div><h1>Hesabat ayları</h1><div class="sub">Ayın bağlanması: bağlanmış ayın tarixinə düşən ödəniş, geri qaytarma, endirim, müqavilənin maliyyə sahələri
-      (tarix, məbləğ, ilkin ödəniş, müddət) və təhsilatçı hesabatları dəyişdirilə bilməz</div></div></div>
+      (tarix, məbləğ, ilkin ödəniş, müddət) və təhsilatçı hesabatları dəyişdirilə bilməz. «Bağlanmış aya yazmaq» hüququ ilə yalnız YENİ ödəniş qəbul etmək və satış idxal etmək olar (loga düşür)</div></div></div>
     ${perMsg?`<div class="notice" id="per-msg" style="margin-bottom:12px;">${esc(perMsg)}</div>`:''}
     ${!list.length?(w?`<div class="card" style="padding:18px 20px;margin-bottom:14px;" id="per-init">
       <div style="font-weight:600;margin-bottom:8px;">İlk hesabat ayını yaradın</div>
@@ -5581,7 +5582,7 @@ const AUDIT_ACTIONS={
   USER_DELETE:['İstifadəçi silindi','tag-red'], EXPORT:['Excel export','tag-accent'],
   USER_PERMISSIONS:['Səlahiyyət dəyişdi','tag-amber'], ACCESS_DENIED:['İcazə verilmədi','tag-red'],
   SMS:['SMS','tag-accent'], SMS_BULK:['Toplu SMS','tag-accent'], FIELD_SALE:['Sahə satışı','tag-green'], FIELD_SALE_APPROVE:['Sahə satışı təsdiqləndi','tag-green'], FIELD_SALE_REJECT:['Sahə satışı rədd edildi','tag-red'],
-  PERIOD_CREATE:['Hesabat ayı açıldı','tag-green'], PERIOD_CLOSE:['Ay bağlandı','tag-accent'], PERIOD_REOPEN:['Ay yenidən açıldı','tag-red'], PERIOD_RENAME:['Ayın adı dəyişdi','tag-amber'],
+  PERIOD_CREATE:['Hesabat ayı açıldı','tag-green'], PERIOD_CLOSE:['Ay bağlandı','tag-accent'], PERIOD_REOPEN:['Ay yenidən açıldı','tag-red'], PERIOD_RENAME:['Ayın adı dəyişdi','tag-amber'], PERIOD_RESNAP:['Ayın yekunu yenidən hesablandı','tag-amber'], PERIOD_WRITE:['Bağlanmış aya yazı','tag-amber'],
 };
 const AUDIT_ENTITIES={field_sales:'Sahə satışı',sms_templates:'SMS şablonu',sms_bans:'SMS qadağası',sms_log:'SMS',report_periods:'Hesabat ayı',contract_calls:'Zəng',company_debts:'Şirkət borcu',company_debt_ops:'Şirkət borcu əməliyyatı',lookup_types:'Köməkçi məlumat tipi',lookup_values:'Köməkçi məlumat dəyəri',contracts:'Müqavilə',payments:'Ödəniş',customers:'Müştəri',salespeople:'Satıcı',collectors:'Təhsilatçı',curators:'Kurator',users:'İstifadəçi',reports:'Hesabat'};
 
@@ -6243,6 +6244,16 @@ document.addEventListener('click', async (e)=>{
   if(action==='per-init'){ await withButtonLoading(btn, submitPeriodInit); return; }
   if(action==='per-close'){ openPeriodClose(btn.dataset.id); return; }
   if(action==='per-reopen'){ openPeriodReopen(btn.dataset.id); return; }
+  if(action==='per-resnap'){
+    const pr=(periodsData.periods||[]).find(x=>x.id===btn.dataset.id);
+    if(!confirm('«'+(pr?pr.ad:'')+'» ayının yekunu (İdarə panelindəki şəkil) bugünkü məlumatla yenidən hesablansın?')) return;
+    await withButtonLoading(btn, async ()=>{
+      try{ const j=await periodsPost('resnap',{id:btn.dataset.id}); periodsChanged();
+        perMsg='Yekun yenidən hesablandı: qalan borc '+fmtMoney(j.old.debt)+' → '+fmtMoney(j.new.debt)+', toplanmış '+fmtMoney(j.old.collectedTotal)+' → '+fmtMoney(j.new.collectedTotal)+'.'; await renderScreen(); }
+      catch(e){ alert('Hesablanmadı: '+e.message); }
+    });
+    return;
+  }
   if(action==='per-rename'){ openPeriodRename(btn.dataset.id); return; }
   if(action==='toggle-admin-group'){ adminGroupOpen=!adminGroupOpen; syncAdminGroup(); return; }
   if(action==='audit-kind'){ auditFilters.kind=btn.dataset.kind; pageNum['audit-log']=1; renderAuditLog(); return; }

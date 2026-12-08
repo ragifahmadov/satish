@@ -76,7 +76,20 @@ function period_date_locked($pdo, $ctx, $date) {
 }
 // İdxallar üçün: admin bağlı aya da idxal edə bilər
 function period_import_locked($pdo, $ctx, $date) {
-    return authz_is_admin($ctx) ? '' : period_date_locked($pdo, $ctx, $date);
+    return (authz_is_admin($ctx) || authz_extra($ctx, 'period-write')) ? '' : period_date_locked($pdo, $ctx, $date);   // QAYDALAR 46
+}
+// Tarix adi istifadəçi üçün kilidlidirsə — ayın adı (və ya «ilk hesabat ayından əvvəl»), yoxsa '' (bağlanmış aya yazının logu üçün)
+function period_closed_label($pdo, $date) {
+    $date = substr((string) $date, 0, 10);
+    if (period_date_locked($pdo, ['role' => 'user'], $date) === '') return '';
+    foreach (periods_all($pdo) as $p) {
+        if ($p['status'] === 'bagli' && $date >= $p['baslama'] && $date <= (string) $p['son']) return '«' . $p['ad'] . '»';
+    }
+    return 'ilk hesabat ayından əvvəl';
+}
+// «Bağlanmış aya yazmaq» (QAYDALAR 46): yalnız YENİ adi ödəniş (geri qaytarma / endirim yox); dəyişmək və silmək kilidli qalır
+function period_new_payment_allowed($ctx, $col, $method, $body) {
+    return $col === 'payments' && $method === 'POST' && in_array((string) ($body['emeliyyatNovu'] ?? ''), ['', 'Ödəniş'], true) && authz_extra($ctx, 'period-write');
 }
 
 // api.php üçün yeganə yoxlama nöqtəsi: kilidlidirsə mesaj, yoxsa ''
@@ -84,6 +97,7 @@ function period_write_check($pdo, $ctx, $col, $method, $id, $body) {
     $map = ['payments' => 'odemeTarixi', 'collector_reports' => 'tarix', 'contracts' => 'tarix'];
     if (!isset($map[$col])) return '';
     if (!periods_all($pdo)) return '';
+    if (period_new_payment_allowed($ctx, $col, $method, $body)) return '';
     $f = $map[$col];
     $old = null;
     if ($method !== 'POST') {

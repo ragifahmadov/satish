@@ -332,6 +332,12 @@ try {
                 $sel->execute([':id' => $newId]);
                 $rowOut = row_out($sel->fetch(), $schema);
                 audit_log_create($pdo, $col, $schema, $rowOut);
+                if ($col === 'payments' && ($plk = period_closed_label($pdo, $rowOut['odemeTarixi'] ?? '')) !== '') {   // bağlanmış aya yeni ödəniş (QAYDALAR 46)
+                    audit_insert($pdo, ['action' => 'PERIOD_WRITE', 'entity' => 'payments', 'entityId' => $rowOut['id'], 'contractId' => $rowOut['contractId'] ?? null,
+                        'entityLabel' => 'Ödəniş ' . number_format((float) $rowOut['meblag'], 2, '.', '') . ' ₼, ' . period_fmt((string) $rowOut['odemeTarixi']),
+                        'summary' => 'Bağlanmış aya yazı: ödəniş ' . number_format((float) $rowOut['meblag'], 2, '.', '') . ' ₼, tarix ' . period_fmt((string) $rowOut['odemeTarixi']) . ' (' . $plk . ')',
+                        'changes' => [['l' => 'Hesabat ayı', 'n' => $plk]]]);
+                }
                 if ($col === 'contracts' && count((array) ($rowOut['mehkemeQeydleri'] ?? [])) > 0) {   // məhkəmə qeydi ilə yaradılan müqavilə
                     $courtRow = contract_status_court($pdo, $newId);
                     if ($courtRow !== null) { $rowOut = $courtRow; }

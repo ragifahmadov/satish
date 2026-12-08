@@ -141,6 +141,37 @@ if ($op === 'close') {
     pa_out(['ok' => true, 'periods' => array_map('period_out', periods_all($pdo, true))]);
 }
 
+// Bağlı ayın yekununu (şəkil) bugünkü məlumatla yenidən hesablamaq — yalnız admin (QAYDALAR 46: bağlanmış aya sonradan yazılanlar)
+if ($op === 'resnap') {
+    if (!authz_is_admin($ctx)) pa_deny($pdo, 'Yekunu yalnız admin yenidən hesablaya bilər.', 'yekunu yenidən hesablamaq');
+    $p = pa_period($pdo, $body['id'] ?? '');
+    if ($p['status'] !== 'bagli') fail(409, 'Yalnız bağlanmış ayın yekunu yenidən hesablanır.');
+    $old = period_snapshot_summary($pdo, ['role' => 'admin'], $p);
+    $rows = period_contract_state($pdo, (string) $p['son']);
+    $pdo->beginTransaction();
+    try {
+        $pdo->prepare("DELETE FROM period_snapshots WHERE periodId = ?")->execute([$p['id']]);
+        foreach (array_chunk($rows, 200) as $chunk) {
+            $ph = []; $vals = [];
+            foreach ($chunk as $r) {
+                $ph[] = '(?,?,?,?,?,?,?,?,?,?)';
+                array_push($vals, $p['id'], $r['id'], $r['closed'], $r['closeDate'], $r['netSale'], $r['ilkin'], $r['paid'], $r['disc'], $r['ret'], $r['debt']);
+            }
+            $pdo->prepare("INSERT INTO period_snapshots (periodId, contractId, closed, closeDate, netSale, ilkin, paid, disc, ret, debt) VALUES " . implode(',', $ph))->execute($vals);
+        }
+        $new = period_snapshot_summary($pdo, ['role' => 'admin'], $p);
+        $ch = [];
+        foreach (['active' => 'Aktiv müqavilə', 'sales' => 'Ümumi satış', 'collectedTotal' => 'Toplanmış', 'debt' => 'Qalan borc', 'closed' => 'Bağlanan'] as $k => $l) {
+            $ch[] = ['l' => $l, 'o' => (string) $old[$k], 'n' => (string) $new[$k]];
+        }
+        audit_insert($pdo, ['action' => 'PERIOD_RESNAP', 'entity' => 'report_periods', 'entityId' => $p['id'], 'entityLabel' => $p['ad'],
+            'summary' => 'Bağlı ayın yekunu yenidən hesablandı: «' . $p['ad'] . '»; qalan borc ' . number_format($old['debt'], 2, '.', ' ') . ' → ' . number_format($new['debt'], 2, '.', ' ') . ' ₼',
+            'changes' => $ch]);
+        $pdo->commit();
+    } catch (Throwable $e) { if ($pdo->inTransaction()) $pdo->rollBack(); throw $e; }
+    pa_out(['ok' => true, 'old' => $old, 'new' => $new, 'periods' => array_map('period_out', periods_all($pdo, true))]);
+}
+
 if ($op === 'reopen') {
     if (!authz_is_admin($ctx)) pa_deny($pdo, 'Ayı yenidən yalnız admin aça bilər.', 'ayı yenidən açmaq');
     $p = pa_period($pdo, $body['id'] ?? '');

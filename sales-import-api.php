@@ -215,6 +215,7 @@ if ($action === 'step') {
             $c['tehsilatciTeyinatlari'] = []; $c['kuratorTeyinatlari'] = []; $c['mehkemeQeydleri'] = [];
             [$kid, $krow] = $ins('contracts', $ks, $c, ['currentCollectorId' => null, 'currentCuratorId' => null]);
             audit_log_create($pdo, 'contracts', $ks, $krow);
+            if (period_closed_label($pdo, (string) ($c['tarix'] ?? '')) !== '') $stats['locked'] = ($stats['locked'] ?? 0) + 1;   // bağlanmış aya (QAYDALAR 46)
             $stats['contracts']++; $stats['sum'] += (float) $c['meblag'];
         }
         $pdo->commit();
@@ -243,9 +244,10 @@ if ($action === 'step') {
             ['f' => 'skipped', 'l' => 'Keçilən (təkrar)', 'o' => '', 'n' => (string) $stats['skipped']],
             ['f' => 'excluded', 'l' => 'Xətalı / seçilməyən sətir', 'o' => '', 'n' => (string) ($job['totalRows'] - $stats['contracts'] - $stats['skipped'])],
         ];
+        if (!empty($stats['locked'])) $changes[] = ['f' => 'locked', 'l' => 'Bağlanmış aya yazılan müqavilə', 'o' => '', 'n' => (string) $stats['locked']];
         if ($nAl) $changes[] = ['f' => 'aliases', 'l' => 'Yadda saxlanan satıcı uyğunluğu', 'o' => '', 'n' => (string) $nAl];
         audit_event($pdo, 'IMPORT', 'Aylıq satış idxalı tamamlandı (' . ($job['month'] ?? '') . '): ' . $stats['contracts'] . ' müqavilə, '
-            . $stats['newCustomers'] . ' yeni müştəri, fayl: ' . ($job['file'] ?? ''), ['entity' => 'sales-import', 'changes' => $changes]);
+            . $stats['newCustomers'] . ' yeni müştəri' . (!empty($stats['locked']) ? ', bağlanmış aya: ' . $stats['locked'] : '') . ', fayl: ' . ($job['file'] ?? ''), ['entity' => 'sales-import', 'changes' => $changes]);
         @unlink(si_job_path($jobId));
     } else {
         si_job_save($jobId, $job);

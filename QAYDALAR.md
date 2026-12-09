@@ -279,8 +279,8 @@ Bu fayl brauzerdən açılmır (`.htaccess`). Yeni ekran/hesabat/skript əlavə 
    ayda yarımçıq müqavilənin YALNIZ müddətini yazmaq kilidə düşmür (`period_write_check`). Sütunlar `contracts.fieldSaleId`,
    `customers.fieldSaleId` — `perm_protected_columns` + `ensure_scope_columns` (SCOPE_SCHEMA_VERSION scope-v7); siyahıda `_fs` bayrağı.
 46. **Bağlanmış hesabat ayına yeni yazı** (plan `claude/PLAN-BAGLI-AYA-YAZI.md`). Əlavə hüquq `period-write` («Bağlanmış aya yazmaq»; admin
-   bərabərdir): (1) Ödənişlər ekranında bağlanmış ayın (və ya ilk hesabat ayından əvvəlki) tarixi ilə YENİ adi ödəniş (`period_new_payment_allowed`;
+   bərabərdir): (0) Müqavilələr ekranında bağlanmış ayın tarixi ilə YENİ müqavilə (loga `PERIOD_WRITE`); (1) Ödənişlər ekranında bağlanmış ayın (və ya ilk hesabat ayından əvvəlki) tarixi ilə YENİ adi ödəniş (`period_new_payment_allowed`;
    geri qaytarma, endirim, mövcud ödənişi dəyişmək/silmək və müqavilənin maliyyə sahələri kilidli qalır); (2) «Aylıq satış idxalı»nda bağlanmış
-   ayın tarixli satışlar (`period_import_locked`). Səbəb soruşulmur. Loga: ödənişdə əlavə `PERIOD_WRITE` sətri (ayın adı), idxalın IMPORT
+   ayın tarixli satışlar (`period_import_locked`; yoxlama səhifəsində hüququn olub-olmadığı yazılır; xəta mətnində hüquq adı). Səbəb soruşulmur. Loga: ödənişdə əlavə `PERIOD_WRITE` sətri (ayın adı), idxalın IMPORT
    xülasəsində «Bağlanmış aya yazılan müqavilə» sayı. Bağlanmış ayın yekunu (şəkil) avtomatik dəyişmir — «Hesabat ayları» ekranında yalnız
    admin «Yekunu yenidən hesabla» (`periods-api.php?op=resnap`, log `PERIOD_RESNAP` köhnə → yeni). Mobil təhsilat dəyişmir (yalnız bu gün).

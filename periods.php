@@ -76,7 +76,9 @@ function period_date_locked($pdo, $ctx, $date) {
 }
 // İdxallar üçün: admin bağlı aya da idxal edə bilər
 function period_import_locked($pdo, $ctx, $date) {
-    return (authz_is_admin($ctx) || authz_extra($ctx, 'period-write')) ? '' : period_date_locked($pdo, $ctx, $date);   // QAYDALAR 46
+    if (authz_is_admin($ctx) || authz_extra($ctx, 'period-write')) return '';   // QAYDALAR 46
+    $why = period_date_locked($pdo, $ctx, $date);
+    return $why === '' ? '' : $why . ' Bağlanmış aya idxal üçün «Bağlanmış aya yazmaq» hüququ lazımdır.';
 }
 // Tarix adi istifadəçi üçün kilidlidirsə — ayın adı (və ya «ilk hesabat ayından əvvəl»), yoxsa '' (bağlanmış aya yazının logu üçün)
 function period_closed_label($pdo, $date) {
@@ -87,9 +89,12 @@ function period_closed_label($pdo, $date) {
     }
     return 'ilk hesabat ayından əvvəl';
 }
-// «Bağlanmış aya yazmaq» (QAYDALAR 46): yalnız YENİ adi ödəniş (geri qaytarma / endirim yox); dəyişmək və silmək kilidli qalır
+// «Bağlanmış aya yazmaq» (QAYDALAR 46): yalnız YENİ yazı — adi ödəniş (geri qaytarma / endirim yox) və yeni müqavilə (Müqavilələr ekranı);
+// mövcud yazını dəyişmək və silmək kilidli qalır
 function period_new_payment_allowed($ctx, $col, $method, $body) {
-    return $col === 'payments' && $method === 'POST' && in_array((string) ($body['emeliyyatNovu'] ?? ''), ['', 'Ödəniş'], true) && authz_extra($ctx, 'period-write');
+    if ($method !== 'POST' || !authz_extra($ctx, 'period-write')) return false;
+    if ($col === 'contracts') return true;
+    return $col === 'payments' && in_array((string) ($body['emeliyyatNovu'] ?? ''), ['', 'Ödəniş'], true);
 }
 
 // api.php üçün yeganə yoxlama nöqtəsi: kilidlidirsə mesaj, yoxsa ''
@@ -123,7 +128,8 @@ function period_write_check($pdo, $ctx, $col, $method, $id, $body) {
     if ($method !== 'DELETE' && array_key_exists($f, $body)) $dates[] = (string) $body[$f];
     foreach (array_unique($dates) as $d) {
         $why = period_date_locked($pdo, $ctx, $d);
-        if ($why !== '') return $why;
+        if ($why !== '') return $why . ($method === 'POST' && in_array($col, ['payments', 'contracts'], true) && !authz_extra($ctx, 'period-write')
+            ? ' Yeni yazı üçün «Bağlanmış aya yazmaq» hüququ lazımdır.' : '');
     }
     return '';
 }

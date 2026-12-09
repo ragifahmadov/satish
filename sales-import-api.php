@@ -86,7 +86,7 @@ function si_seller_map_in() {
 }
 function si_month_in() { $m = (string) ($_POST['month'] ?? ''); return preg_match('/^\d{4}-\d{2}$/', $m) ? $m : ''; }
 function si_today() { return baku_today(); }
-// Bağlanmış hesabat ayına düşən satış: admin — keçir, digərləri — sətir xətadır (QAYDALAR 40)
+// Bağlanmış hesabat ayına düşən satış: admin və «Bağlanmış aya yazmaq» hüququ olan — keçir, digərləri — sətir xətadır (QAYDALAR 40, 46)
 function si_date_locked($pdo, $ctx) { return function ($d) use ($pdo, $ctx) { return period_import_locked($pdo, $ctx, $d); }; }
 function si_public($a, $db) {
     $people = [];
@@ -94,7 +94,9 @@ function si_public($a, $db) {
     $sellers = [];
     foreach ($a['sellers'] as $k => $s) $sellers[] = ['key' => $k, 'value' => $s['value'], 'id' => $s['id'], 'how' => $s['how']];
     unset($a['_items']);
-    return ['rows' => $a['rows'], 'sellers' => $sellers, 'people' => $people, 'summary' => $a['summary'], 'month' => $a['month']];
+    global $ctx;
+    return ['rows' => $a['rows'], 'sellers' => $sellers, 'people' => $people, 'summary' => $a['summary'], 'month' => $a['month'],
+        'periodWrite' => authz_is_admin($ctx) || authz_extra($ctx, 'period-write')];   // bağlanmış aya idxal edə bilirmi (QAYDALAR 46)
 }
 
 /* ---------- analyze ---------- */

@@ -338,6 +338,12 @@ try {
                         'summary' => 'Bağlanmış aya yazı: ödəniş ' . number_format((float) $rowOut['meblag'], 2, '.', '') . ' ₼, tarix ' . period_fmt((string) $rowOut['odemeTarixi']) . ' (' . $plk . ')',
                         'changes' => [['l' => 'Hesabat ayı', 'n' => $plk]]]);
                 }
+                if ($col === 'contracts' && ($plk = period_closed_label($pdo, $rowOut['tarix'] ?? '')) !== '') {   // bağlanmış aya yeni müqavilə (QAYDALAR 46)
+                    audit_insert($pdo, ['action' => 'PERIOD_WRITE', 'entity' => 'contracts', 'entityId' => $rowOut['id'], 'contractId' => $rowOut['id'],
+                        'entityLabel' => 'Müqavilə ' . $rowOut['nomre'] . ', ' . period_fmt((string) $rowOut['tarix']),
+                        'summary' => 'Bağlanmış aya yazı: müqavilə ' . $rowOut['nomre'] . ', tarix ' . period_fmt((string) $rowOut['tarix']) . ' (' . $plk . ')',
+                        'changes' => [['l' => 'Hesabat ayı', 'n' => $plk]]]);
+                }
                 if ($col === 'contracts' && count((array) ($rowOut['mehkemeQeydleri'] ?? [])) > 0) {   // məhkəmə qeydi ilə yaradılan müqavilə
                     $courtRow = contract_status_court($pdo, $newId);
                     if ($courtRow !== null) { $rowOut = $courtRow; }

@@ -89,6 +89,7 @@ header('Content-Type: text/html; charset=utf-8');
     <div class="card">
       <h2>Xülasə</h2>
       <div class="tiles" id="tiles"></div>
+      <div class="hint" id="pw-line"></div>
       <div class="hint" id="muddet-line"></div>
     </div>
 
@@ -182,6 +183,8 @@ function render(){
   ].map(t=>`<div class="tile ${t[2]}"><span>${t[0]}</span><b style="${typeof t[1]==='string'&&t[1].length>14?'font-size:13px;':''}">${t[1]}</b></div>`).join('');
   const mu=Object.entries(s.byMuddet||{}).map(([m,c])=>m+' ay: '+c).join(' · ');
   const months=Object.entries(s.months||{}).map(([m,c])=>m+' ('+c+')').join(', ');
+  const pwl=$('pw-line'); if(pwl) pwl.innerHTML=d.periodWrite?'<span style="color:#3E7856;">✓ Bağlanmış hesabat ayının tarixli satışları da idxal oluna bilər («Bağlanmış aya yazmaq» hüququ).</span>'
+    :'<span style="color:#A9402F;">Bağlanmış hesabat ayının tarixli satışlar xəta sayılır — onları idxal etmək üçün admin «Səlahiyyətlər»də «Bağlanmış aya yazmaq» hüququnu verməlidir.</span>';
   $('muddet-line').innerHTML='Müddət bölgüsü (hazır sətirlər): '+esc(mu||'—')+'<br>Fayldakı tarix ayları: '+esc(months)+'. Müddət = ⌈(dəyər − ilkin) ÷ aylıq⌉; sistem aylıq məbləği saxlamır, faylda yuvarlaqlaşdırılmış aylıq varsa fərq müqavilənin qeydinə yazılır.';
   renderSellers(); renderFilters(); renderRows();
   const nSel=sel.length;

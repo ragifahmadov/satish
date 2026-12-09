@@ -4889,7 +4889,10 @@ async function openFieldSale(id){
     <h2>Sahə satışı · <span class="tag ${FS_STATUS[r.status][1]}">${FS_STATUS[r.status][0]}</span></h2>
     <div style="display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:18px;align-items:start;" id="fs-card">
       <div>${j.photo?`<img id="fs-photo" src="${j.photo}" alt="Vəsiqənin ön tərəfi" style="width:100%;border-radius:10px;border:1px solid var(--border);">
-        <div class="muted" style="font-size:12px;margin-top:4px;">Vəsiqənin ön tərəfi · ${esc(j.photoSize)}</div>`:'<div class="banner">Şəkil yoxdur</div>'}</div>
+        <div class="muted" style="font-size:12px;margin-top:4px;">Vəsiqənin ön tərəfi · ${esc(j.photoSize)}</div>`:'<div class="banner">Şəkil yoxdur</div>'}
+        <div style="font-weight:600;font-size:13px;margin:12px 0 6px;">Malın şəkli${(j.products||[]).length?' ('+j.products.length+')':''}</div>
+        <div id="fs-products" style="display:flex;gap:8px;flex-wrap:wrap;">${(j.products||[]).length?j.products.map((x,i)=>`<img src="${x.src}" alt="Malın şəkli ${i+1}" title="${esc(x.size)} — böyütmək üçün klikləyin" data-action="fs-zoom" style="width:120px;height:120px;object-fit:cover;border-radius:8px;border:1px solid var(--border);cursor:zoom-in;">`).join('')
+          :'<span class="muted" style="font-size:12px;">Mal şəkli yoxdur</span>'}</div></div>
       <div>
         <table class="table-compact"><tbody>
           <tr><td class="muted">Vaxt</td><td>${esc(fmtDate(r.at.slice(0,10))+' '+r.at.slice(11))}</td></tr>
@@ -6101,6 +6104,12 @@ document.addEventListener('click', async (e)=>{
     return;
   }
   if(action==='fs-reset'){ resetFsFilters(); renderFieldSales(); return; }
+  if(action==='fs-zoom'){   // mal şəklini böyüt (kənara və ya şəklə klik — bağla)
+    const ov=document.createElement('div'); ov.id='fs-zoom';
+    ov.style.cssText='position:fixed;inset:0;z-index:1000;background:rgba(0,0,0,.82);display:flex;align-items:center;justify-content:center;cursor:zoom-out;padding:20px;';
+    ov.innerHTML=`<img src="${btn.getAttribute('src')}" alt="" style="max-width:100%;max-height:100%;border-radius:8px;">`;
+    ov.addEventListener('click',()=>ov.remove()); document.body.appendChild(ov); return;
+  }
   if(action==='fs-open'){ await withButtonLoading(btn, ()=>openFieldSale(btn.dataset.id)); return; }
   if(action==='fs-approve'){ await withButtonLoading(btn, ()=>fsDecide('approve')); return; }
   if(action==='fs-reject'){ await withButtonLoading(btn, ()=>fsDecide('reject')); return; }

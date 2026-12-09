@@ -1,5 +1,6 @@
 <?php
 // Mobil satış ekranı (satıcılar üçün; QAYDALAR 44): FİN, mobil nömrə, satış məbləği, xidmət/çatdırılma, vəsiqənin ön tərəfinin şəkli (kamera),
+// malın şəkli (1–3, 1-ci məcburi),
 // konum (GPS) → təsdiq ekranı. İstifadəçi həm təhsilatçıya bağlıdırsa başlıqda «Təhsilat» keçidi → yazı (satis-api.php) → satış SMS-i. Yüngül səhifədir: ümumi siyahılar yüklənmir.
 // Bütün yoxlamalar serverdə təkrarlanır; brauzer yalnız rahatlıq üçün yoxlayır.
 require_once __DIR__ . '/auth.php';
@@ -47,6 +48,10 @@ header('Content-Type: text/html; charset=utf-8');
   .muted{color:var(--muted);font-size:14px;}
   .photo{display:flex;gap:12px;align-items:center;}
   .photo img{width:110px;height:72px;object-fit:cover;border-radius:10px;border:1px solid var(--border);}
+  .prods{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-start;}
+  .prod{position:relative;} .prod img{width:96px;height:96px;object-fit:cover;border-radius:10px;border:1px solid var(--border);display:block;}
+  .prod button{position:absolute;top:-8px;right:-8px;width:28px;height:28px;border-radius:50%;border:none;background:var(--red);color:#fff;font-size:16px;line-height:28px;padding:0;}
+  .prod-add{width:96px;height:96px;border:1.5px dashed var(--border);border-radius:10px;background:#fff;font-size:13px;color:var(--muted);font-family:inherit;}
   .kv{display:grid;grid-template-columns:auto 1fr;gap:8px 14px;font-size:16px;} .kv span{color:var(--muted);} .kv b{text-align:right;}
   .big{font-size:36px;font-weight:800;text-align:center;margin:6px 0;}
   .ok-ico{width:72px;height:72px;border-radius:50%;background:var(--green);color:#fff;font-size:42px;display:flex;align-items:center;justify-content:center;margin:10px auto;}
@@ -91,7 +96,8 @@ function phoneOk(v){ const d=phoneDigits(v); return d.length===9 && ['10','50','
 function fmtPhone(v){ const d=phoneDigits(v); return d.length===9?('0'+d.slice(0,2)+' '+d.slice(2,5)+' '+d.slice(5,7)+' '+d.slice(7)):v; }
 function parseAmount(v){ v=String(v||'').replace(/\s/g,'').replace(',','.'); if(!/^\d+(\.\d{1,2})?$/.test(v)) return NaN; return Number(v); }
 
-const S={view:'form', fin:'', phone:'', satis:'', xidmet:'', photo:null, photoInfo:'', loc:null, locErr:'', locBusy:false,
+const PROD_MAX=3;   // malın şəkli: ən az 1, ən çox 3 (serverdə də yoxlanır)
+const S={view:'form', fin:'', phone:'', satis:'', xidmet:'', photo:null, photoInfo:'', products:[], camFor:'front', loc:null, locErr:'', locBusy:false,
   look:null, lookFor:'', lookErr:'', formErr:'', pend:null, sending:false, sendErr:'', done:null};
 const app=document.getElementById('app');
 let lookTimer=null, lookReq=0;
@@ -129,6 +135,10 @@ function renderForm(){
     <div class="card"><div style="font-weight:600;margin-bottom:8px;">Şəxsiyyət vəsiqəsinin ön tərəfi</div>
       ${S.photo?`<div class="photo"><img id="photo-thumb" src="${S.photo}" alt=""><div><div class="muted">${esc(S.photoInfo)}</div><div class="gap"></div><button class="btn btn-ghost btn-sm" data-act="cam">Yenidən çək</button></div></div>`
         :`<button class="btn btn-ghost" id="cam-btn" data-act="cam">📷 Şəkil çək</button>`}
+    </div>
+    <div class="card"><div style="font-weight:600;margin-bottom:8px;">Malın şəkli <span class="muted" style="font-weight:400;">(${S.products.length}/${PROD_MAX}, ən az 1)</span></div>
+      <div class="prods" id="prods">${S.products.map((src,i)=>`<div class="prod"><img src="${src}" alt="" data-prod="${i}"><button type="button" data-act="prod-del" data-i="${i}" aria-label="Sil">×</button></div>`).join('')}
+        ${S.products.length<PROD_MAX?`<button type="button" class="prod-add" id="prod-btn" data-act="cam-prod">📷<br>${S.products.length?'Daha bir':'Şəkil çək'}</button>`:''}</div>
     </div>
     <div class="card" id="loc">${locHtml()}</div>
     ${S.formErr?`<div class="err" id="form-err">${esc(S.formErr)}</div>`:''}
@@ -168,8 +178,10 @@ function loadPhoto(file){
     const k=Math.min(1, 1600/Math.max(img.naturalWidth, img.naturalHeight));
     const w=Math.round(img.naturalWidth*k), h=Math.round(img.naturalHeight*k);
     const cv=document.createElement('canvas'); cv.width=w; cv.height=h; cv.getContext('2d').drawImage(img,0,0,w,h);
-    S.photo=cv.toDataURL('image/jpeg',0.85); URL.revokeObjectURL(url);
-    S.photoInfo=w+'×'+h+' · '+Math.round(S.photo.length*0.75/1024)+' KB'; S.formErr=''; render();
+    const data=cv.toDataURL('image/jpeg',0.85); URL.revokeObjectURL(url);
+    if(S.camFor==='product'){ if(S.products.length<PROD_MAX) S.products.push(data); }
+    else { S.photo=data; S.photoInfo=w+'×'+h+' · '+Math.round(data.length*0.75/1024)+' KB'; }
+    S.formErr=''; render();
   };
   img.onerror=()=>{ URL.revokeObjectURL(url); S.formErr='Şəkil oxunmadı — yenidən çəkin.'; render(); };
   img.src=url;
@@ -187,6 +199,7 @@ function toConfirm(){
   else if(!(satis>0)) e='Satış məbləğini düzgün daxil edin (məs. 950 və ya 950,50).';
   else if(!(xidmet>=0)) e='Xidmət/çatdırılma məbləğini düzgün daxil edin (0 ola bilər).';
   else if(!S.photo) e='Şəxsiyyət vəsiqəsinin ön tərəfinin şəklini çəkin.';
+  else if(!S.products.length) e='Malın şəklini çəkin (ən az 1).';
   else if(!S.loc) e='Konum alınmayıb — telefonda konumu açın və «Yenidən cəhd» basın.';
   if(e){ S.formErr=e; render(); return; }
   S.formErr=''; S.sendErr='';
@@ -203,7 +216,8 @@ function renderConfirm(){
       <span>Satış məbləği</span><b>${fmtMoney(p.satis)}</b>
       <span>Xidmət/çatdırılma</span><b>${fmtMoney(p.xidmet)}</b>
       <span>Konum</span><b>±${Math.round(S.loc.acc||0)} m</b></div>
-      <div class="gap"></div><div class="photo"><img src="${S.photo}" alt=""><div class="muted">Vəsiqənin ön tərəfi</div></div></div>
+      <div class="gap"></div><div class="photo"><img src="${S.photo}" alt=""><div class="muted">Vəsiqənin ön tərəfi</div></div>
+      <div class="gap"></div><div class="muted" style="margin-bottom:6px;">Malın şəkli (${S.products.length})</div><div class="prods" id="c-prods">${S.products.map(src=>`<div class="prod"><img src="${src}" alt=""></div>`).join('')}</div></div>
     <div id="warns">${warningsHtml()}</div>
     <div class="warn" style="background:var(--bg);color:var(--muted);">Təsdiqdən sonra satışı dəyişmək mümkün olmayacaq; müştəriyə satış SMS-i göndəriləcək. Satışı ofis yoxlayacaq.</div>
     ${S.sendErr?`<div class="err">${esc(S.sendErr)}</div>`:''}
@@ -216,7 +230,7 @@ async function send(){
   S.sending=true; S.sendErr=''; render();
   try{
     const saved=await getJson('satis-api.php?op=save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
-      clientId:p.clientId, fin:p.fin, phone:p.phone, satis:p.satis, xidmet:p.xidmet, photo:S.photo, lat:S.loc.lat, lng:S.loc.lng, acc:S.loc.acc})});
+      clientId:p.clientId, fin:p.fin, phone:p.phone, satis:p.satis, xidmet:p.xidmet, photo:S.photo, products:S.products, lat:S.loc.lat, lng:S.loc.lng, acc:S.loc.acc})});
     S.done={fin:saved.fin, satis:saved.satis, xidmet:saved.xidmet, cemi:saved.cemi, tarix:saved.tarix, at:new Date(), sms:saved._sms||null};
     S.pend=null; S.view='done';
   }catch(e){ S.sendErr='Göndərilmədi: '+e.message+' Satış yazılmayıbsa yenidən cəhd edin — təkrar yazılmayacaq.'; }
@@ -243,12 +257,14 @@ document.getElementById('cam').addEventListener('change', e=>{ readForm(); loadP
 document.addEventListener('click', e=>{
   const t=e.target.closest('[data-act]'); if(!t) return;
   const a=t.dataset.act;
-  if(a==='cam'){ readForm(); document.getElementById('cam').click(); }
+  if(a==='cam'){ readForm(); S.camFor='front'; document.getElementById('cam').click(); }
+  else if(a==='cam-prod'){ readForm(); S.camFor='product'; document.getElementById('cam').click(); }
+  else if(a==='prod-del'){ readForm(); S.products.splice(Number(t.dataset.i),1); render(); }
   else if(a==='loc') getLoc();
   else if(a==='to-confirm') toConfirm();
   else if(a==='send') send();
   else if(a==='back'){ S.view='form'; S.sendErr=''; render(); }
-  else if(a==='new'){ Object.assign(S,{view:'form', fin:'', phone:'', satis:'', xidmet:'', photo:null, photoInfo:'', look:null, lookFor:'', lookErr:'', formErr:'', done:null}); render(); getLoc(); const f=document.getElementById('fin'); if(f) f.focus(); }
+  else if(a==='new'){ Object.assign(S,{view:'form', fin:'', phone:'', satis:'', xidmet:'', photo:null, photoInfo:'', products:[], look:null, lookFor:'', lookErr:'', formErr:'', done:null}); render(); getLoc(); const f=document.getElementById('fin'); if(f) f.focus(); }
 });
 render();
 if(BOUND && CAN_SAVE) getLoc();

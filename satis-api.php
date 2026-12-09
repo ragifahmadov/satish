@@ -1,7 +1,7 @@
 <?php
 // «Satış (mobil)» ekranının API-si (satis.php; QAYDALAR 44; qaydalar field_sales.php-də).
 //   GET  satis-api.php?op=lookup&fin=…&phone=…   — FİN üzrə xəbərdarlıq: bazadakı müştərinin adı, gecikmiş borcu, nömrə fərqi (Baxış)
-//   POST satis-api.php?op=save {clientId, fin, phone, satis, xidmet, photo (data URL), lat, lng, acc} — satışı yaz + satış SMS-i (Dəyişiklik)
+//   POST satis-api.php?op=save {clientId, fin, phone, satis, xidmet, photo (data URL), products ([data URL] 1–3), lat, lng, acc} — satışı yaz + satış SMS-i (Dəyişiklik)
 // Yazmaq üçün istifadəçi satıcıya bağlı olmalıdır (satıcı brauzerdən gəlmir — kontekstdən). Yazı və log EYNİ tranzaksiyada (audit_insert).
 header('Content-Type: application/json; charset=utf-8');
 ini_set('display_errors', '0');
@@ -73,6 +73,12 @@ try {
     $pdo->prepare("INSERT INTO field_sales (" . implode(', ', $cols) . ") VALUES (" . implode(',', array_fill(0, count($cols), '?')) . ")")->execute(array_values($row));
     $pdo->prepare("INSERT INTO field_sale_photos (id, fieldSaleId, kind, mime, size, width, height, data, createdAt) VALUES (?,?,?,?,?,?,?,?,?)")
         ->execute([make_uuid(), $id, 'front', $mime, $size, $w, $h, $b64, $now]);
+    $phIns = $pdo->prepare("INSERT INTO field_sale_photos (id, fieldSaleId, kind, mime, size, width, height, data, createdAt) VALUES (?,?,?,?,?,?,?,?,?)");
+    $prInfo = [];
+    foreach ($v['products'] as $i => [$pm, $pb, $ps, $pw, $phh]) {   // malın şəkilləri: product1..3 (sıra ilə)
+        $phIns->execute([make_uuid(), $id, 'product' . ($i + 1), $pm, $ps, $pw, $phh, $pb, $now]);
+        $prInfo[] = $pw . '×' . $phh . ', ' . round($ps / 1024) . ' KB';
+    }
     $m2 = function ($x) { return number_format((float) $x, 2, '.', ''); };
     audit_insert($pdo, ['action' => 'FIELD_SALE', 'entity' => 'field_sales', 'entityId' => $id,
         'entityLabel' => 'FİN ' . $v['fin'] . ' — ' . $m2($v['satis']) . ' ₼',
@@ -80,7 +86,8 @@ try {
         'changes' => [['l' => 'Tarix', 'n' => $today], ['l' => 'Satıcı', 'n' => $spName], ['l' => 'FİN', 'n' => $v['fin']], ['l' => 'Mobil nömrə', 'n' => $v['phone']],
             ['l' => 'Satış məbləği', 'n' => $m2($v['satis'])], ['l' => 'Xidmət/çatdırılma', 'n' => $m2($v['xidmet'])],
             ['l' => 'Bazadakı müştəri', 'n' => $cu ? audit_full_name($cu) : 'yoxdur (yeni)'], ['l' => 'Gecikmiş borc (yazı anında)', 'n' => $od === null ? '' : $m2($od)],
-            ['l' => 'Konum', 'n' => $v['lat'] . ', ' . $v['lng'] . ($v['acc'] !== null ? ' (±' . $v['acc'] . ' m)' : '')], ['l' => 'Vəsiqə şəkli', 'n' => $w . '×' . $h . ', ' . round($size / 1024) . ' KB']]]);
+            ['l' => 'Konum', 'n' => $v['lat'] . ', ' . $v['lng'] . ($v['acc'] !== null ? ' (±' . $v['acc'] . ' m)' : '')], ['l' => 'Vəsiqə şəkli', 'n' => $w . '×' . $h . ', ' . round($size / 1024) . ' KB'],
+            ['l' => 'Malın şəkilləri', 'n' => count($prInfo) . ' şəkil: ' . implode('; ', $prInfo)]]]);
     $pdo->commit();
 } catch (Throwable $e) {
     if ($pdo->inTransaction()) $pdo->rollBack();

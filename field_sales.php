@@ -6,7 +6,7 @@
 // QAYDALAR:
 //  * Yazmaq: ekran «Satış (mobil)» → Dəyişiklik VƏ istifadəçi satıcıya bağlı (users.salespersonId) — satıcı serverdə kontekstdən götürülür.
 //  * Tarix — HƏMİŞƏ bu gün (Bakı); FİN 7 simvol (latın hərfi/rəqəm), nömrə — mobil (994 + 9 rəqəm), satış > 0, xidmət/çatdırılma ≥ 0,
-//    vəsiqənin ön tərəfinin şəkli (JPEG/PNG, ≤ 3 MB), malın şəkli (1–3 ədəd, 1-ci məcburi; kind product1..3) və konum (GPS) MƏCBURİ. clientId ilə təkrar yazılmır (təkrar sorğuda əvvəlki nəticə).
+//    vəsiqənin ön tərəfinin şəkli (JPEG/PNG, ≤ 3 MB) və konum (GPS) MƏCBURİ. clientId ilə təkrar yazılmır (təkrar sorğuda əvvəlki nəticə).
 //  * Müqaviləyə keçəndə (2-ci mərhələ): məbləğ = satış + xidmət, ilkin ödəniş = xidmət, borc = satış (borc düsturu dəyişmir).
 //  * FİN üzrə yoxlama (yazmazdan əvvəl): bazadakı müştərinin adı, gecikmiş (qrafik üzrə) borcu və nömrə fərqi — yalnız XƏBƏRDARLIQ
 //    (bloklamır). Bu, müqavilə əhatəsinə istisnadır: dəqiq FİN ilə yalnız bu yığcam məlumat qaytarılır (siyahı/axtarış yoxdur).
@@ -14,7 +14,6 @@
 //  * Şəkil ayrıca cədvəldə (field_sale_photos), açıq link yoxdur; loga şəkil yazılmır.
 
 const FS_PHOTO_MAX = 3145728;   // baytla (deşifrədən sonra)
-const FS_PRODUCT_MAX = 3;       // malın şəkli: ən az 1, ən çox 3
 
 function fs_ensure($pdo) {
     static $done = false;
@@ -117,16 +116,7 @@ function fs_validate($body) {
     $acc = isset($body['acc']) && is_numeric($body['acc']) ? (int) max(0, min(100000, round((float) $body['acc']))) : null;
     $photo = fs_photo_parse($body['photo'] ?? null);
     if (is_string($photo)) return [$photo, null];
-    $pr = $body['products'] ?? [];
-    if (!is_array($pr) || !$pr) return ['Malın şəklini çəkin (ən az 1).', null];
-    if (count($pr) > FS_PRODUCT_MAX) return ['Malın ən çox ' . FS_PRODUCT_MAX . ' şəkli ola bilər.', null];
-    $products = [];
-    foreach (array_values($pr) as $i => $x) {
-        $pp = fs_photo_parse($x);
-        if (is_string($pp)) return ['Malın ' . ($i + 1) . '-ci şəkli: ' . $pp, null];
-        $products[] = $pp;
-    }
-    return ['', ['fin' => $fin, 'phone' => $phone, 'satis' => $satis, 'xidmet' => $xidmet, 'lat' => round((float) $lat, 7), 'lng' => round((float) $lng, 7), 'acc' => $acc, 'photo' => $photo, 'products' => $products]];
+    return ['', ['fin' => $fin, 'phone' => $phone, 'satis' => $satis, 'xidmet' => $xidmet, 'lat' => round((float) $lat, 7), 'lng' => round((float) $lng, 7), 'acc' => $acc, 'photo' => $photo]];
 }
 
 function fs_out_row($pdo, $r) {

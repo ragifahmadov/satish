@@ -1,7 +1,10 @@
 <?php
 // «Satış (mobil)» ekranının API-si (satis.php; QAYDALAR 44; qaydalar field_sales.php-də).
 //   GET  satis-api.php?op=lookup&fin=…&phone=…   — FİN üzrə xəbərdarlıq: bazadakı müştərinin adı, gecikmiş borcu, nömrə fərqi (Baxış)
-//   POST satis-api.php?op=save {clientId, fin, phone, satis, xidmet, photo (data URL), products ([data URL] 1–3), lat, lng, acc} — satışı yaz + satış SMS-i (Dəyişiklik)
+//   POST satis-api.php?op=otp-send {clientId, fin, phone, satis, xidmet} — müştəriyə OTP (təsdiq kodu) göndər / yenidən göndər (Dəyişiklik; QAYDALAR 47)
+//   POST satis-api.php?op=save {clientId, fin, phone, satis, xidmet, photo (data URL), products ([data URL] 1–3), lat, lng, acc,
+//        otpCode | (otpSkip: true, otpSkipReason)} — satışı yaz (Dəyişiklik). OTP məcburidir; SMS gəlməsə — səbəb ilə OTP-siz.
+//   Satış SMS-i artıq göndərilmir (OTP SMS-i onu əvəz edir).
 // Yazmaq üçün istifadəçi satıcıya bağlı olmalıdır (satıcı brauzerdən gəlmir — kontekstdən). Yazı və log EYNİ tranzaksiyada (audit_insert).
 header('Content-Type: application/json; charset=utf-8');
 ini_set('display_errors', '0');
@@ -38,8 +41,8 @@ if ($method === 'GET' && $op === 'lookup') {
     fa_out(fs_lookup($pdo, $fin, (string) ($_GET['phone'] ?? '')));
 }
 
-if ($method !== 'POST' || $op !== 'save') fail(400, 'Naməlum əməliyyat');
-fa_need($pdo, $ctx, 2, 'satışı yazmaq');
+if ($method !== 'POST' || !in_array($op, ['save', 'otp-send'], true)) fail(400, 'Naməlum əməliyyat');
+fa_need($pdo, $ctx, 2, $op === 'save' ? 'satışı yazmaq' : 'OTP göndərmək');
 $sp = (string) ($ctx['salespersonId'] ?? '');
 if ($sp === '') fail(403, 'İstifadəçiniz satıcıya bağlı deyil — admin «Səlahiyyətlər» ekranında «Bağlı satıcı» seçməlidir.');
 $chk = $pdo->prepare("SELECT soyad, ad, ataAdi FROM salespeople WHERE id = ?"); $chk->execute([$sp]);
@@ -54,18 +57,31 @@ if (!preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
 $ex = $pdo->prepare("SELECT * FROM field_sales WHERE clientId = ?"); $ex->execute([$clientId]);
 if ($old = $ex->fetch()) {
     if ((string) $old['salespersonId'] !== $sp) fail(409, 'Bu sorğu artıq başqa satıcı üçün işlənib.');
-    fa_out(fs_out_row($pdo, $old) + ['duplicate' => true, '_sms' => fs_sale_sms_status($pdo, $old['id'])]);
+    if ($op === 'otp-send') fail(409, 'Bu satış artıq yazılıb.');
+    fa_out(fs_out_row($pdo, $old) + ['duplicate' => true]);
+}
+
+if ($op === 'otp-send') {
+    [$err, $b] = fs_validate_basic($body);
+    if ($err !== '') fail(400, $err);
+    fa_out(fs_otp_send($pdo, $ctx, $clientId, $sp, $b));
 }
 
 [$err, $v] = fs_validate($body);
 if ($err !== '') fail(400, $err);
+// OTP: kod və ya səbəb ilə OTP-siz (QAYDALAR 47)
+$skip = !empty($body['otpSkip']);
+$skipReason = mb_substr(trim((string) ($body['otpSkipReason'] ?? '')), 0, 250);
+if ($skip && $skipReason === '') fail(400, 'OTP-siz yazmaq üçün səbəbi yazın (məs. «SMS gəlmədi»).');
+$otp = $skip ? fs_otp_get($pdo, $clientId) : fs_otp_check($pdo, $clientId, $sp, $v, $body['otpCode'] ?? '');
 $cu = fs_customer_by_fin($pdo, $v['fin']);
 $od = $cu ? fs_customer_overdue($pdo, $cu['id'])[0] : null;
 $id = make_uuid(); $now = gmdate('Y-m-d H:i:s'); $today = baku_today();
 [$mime, $b64, $size, $w, $h] = $v['photo'];
 $row = ['id' => $id, 'clientId' => $clientId, 'createdAt' => $now, 'tarix' => $today, 'salespersonId' => $sp, 'userId' => (string) ($ctx['id'] ?? ''),
     'username' => (string) ($ctx['username'] ?? ''), 'fin' => $v['fin'], 'phone' => $v['phone'], 'satis' => $v['satis'], 'xidmet' => $v['xidmet'],
-    'lat' => $v['lat'], 'lng' => $v['lng'], 'accuracy' => $v['acc'], 'customerId' => $cu ? $cu['id'] : null, 'overdue' => $od, 'status' => 'new'];
+    'lat' => $v['lat'], 'lng' => $v['lng'], 'accuracy' => $v['acc'], 'customerId' => $cu ? $cu['id'] : null, 'overdue' => $od, 'status' => 'new',
+    'otpStatus' => $skip ? 'skipped' : 'verified', 'otpId' => $otp ? $otp['id'] : null, 'otpVerifiedAt' => $skip ? null : $now, 'otpSkipReason' => $skip ? $skipReason : null];
 $spName = audit_ref_label($pdo, 'salespeople', $sp);
 $pdo->beginTransaction();
 try {
@@ -87,16 +103,20 @@ try {
             ['l' => 'Satış məbləği', 'n' => $m2($v['satis'])], ['l' => 'Xidmət/çatdırılma', 'n' => $m2($v['xidmet'])],
             ['l' => 'Bazadakı müştəri', 'n' => $cu ? audit_full_name($cu) : 'yoxdur (yeni)'], ['l' => 'Gecikmiş borc (yazı anında)', 'n' => $od === null ? '' : $m2($od)],
             ['l' => 'Konum', 'n' => $v['lat'] . ', ' . $v['lng'] . ($v['acc'] !== null ? ' (±' . $v['acc'] . ' m)' : '')], ['l' => 'Vəsiqə şəkli', 'n' => $w . '×' . $h . ', ' . round($size / 1024) . ' KB'],
-            ['l' => 'Malın şəkilləri', 'n' => count($prInfo) . ' şəkil: ' . implode('; ', $prInfo)]]]);
+            ['l' => 'Malın şəkilləri', 'n' => count($prInfo) . ' şəkil: ' . implode('; ', $prInfo)],
+            ['l' => 'OTP', 'n' => $skip ? 'OTP-SİZ — səbəb: ' . $skipReason . ($otp ? ' (kod ' . (int) $otp['sends'] . ' dəfə göndərilib)' : '')
+                : 'təsdiqləndi (kod +' . sms_msisdn($v['phone']) . ' nömrəsinə, ' . (int) $otp['sends'] . ' göndərmə, provayder ID ' . ($otp['providerId'] ?: '—') . ', mətnin sha256: ' . $otp['metnSha256'] . ')']]]);
+    if ($otp) {
+        if (!$skip) $pdo->prepare("UPDATE field_sale_otps SET status = 'verified', verifiedAt = ?, fieldSaleId = ? WHERE id = ?")->execute([$now, $id, $otp['id']]);
+        else $pdo->prepare("UPDATE field_sale_otps SET fieldSaleId = ? WHERE id = ?")->execute([$id, $otp['id']]);
+        $pdo->prepare("UPDATE sms_log SET fieldSaleId = ? WHERE opId = ? AND nov = 'otp'")->execute([$id, $otp['id']]);   // SMS-lər hesabatında satışa bağlanır
+    }
     $pdo->commit();
 } catch (Throwable $e) {
     if ($pdo->inTransaction()) $pdo->rollBack();
     // eyni clientId paralel yazılıbsa (UNIQUE) — əvvəlkinin nəticəsi
     $ex->execute([$clientId]);
-    if ($old = $ex->fetch()) fa_out(fs_out_row($pdo, $old) + ['duplicate' => true, '_sms' => fs_sale_sms_status($pdo, $old['id'])]);
+    if ($old = $ex->fetch()) fa_out(fs_out_row($pdo, $old) + ['duplicate' => true]);
     throw $e;
 }
-$out = fs_out_row($pdo, $row);
-try { $out['_sms'] = fs_sale_sms($pdo, $ctx, $row); }
-catch (Throwable $e) { error_log('fs_sale_sms: ' . $e->getMessage()); $out['_sms'] = ['status' => 'failed', 'text' => 'SMS göndərilmədi: daxili xəta']; }
-fa_out($out);
+fa_out(fs_out_row($pdo, $row));

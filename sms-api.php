@@ -54,7 +54,7 @@ function sa_types_text($b) {
 if ($method === 'GET' && $op === 'status') {
     if (!authz_can($ctx, 'sms-templates', 1) && !authz_can($ctx, 'sms-bans', 1) && !authz_can($ctx, 'report-sms', 1)) sa_need($pdo, $ctx, 'sms-templates', 1, 'status');
     $c = sms_config();
-    sa_out(['configured' => $c['ok'], 'types' => SMS_TYPES, 'vars' => SMS_VARS, 'saleVars' => SMS_SALE_VARS, 'maxLen' => SMS_MAX_LEN]);
+    sa_out(['configured' => $c['ok'], 'types' => SMS_TYPES, 'vars' => SMS_VARS, 'saleVars' => SMS_SALE_VARS, 'otpVars' => SMS_OTP_VARS, 'maxLen' => SMS_MAX_LEN]);
 }
 if ($method === 'GET' && $op === 'templates') {
     sa_need($pdo, $ctx, 'sms-templates', 1, 'şablonlar');
@@ -87,6 +87,7 @@ if ($op === 'template-save') {
     if ($metn === '') fail(400, 'Mətn boş ola bilməz.');
     $unk = sms_unknown_vars($metn, $nov);
     if ($unk) fail(400, 'Naməlum dəyişən: {' . implode('}, {', $unk) . '}. İcazə verilənlər: {' . implode('}, {', sms_type_vars($nov)) . '}.');
+    if ($nov === 'otp' && strpos($metn, '{kod}') === false) fail(400, 'OTP şablonunda {kod} dəyişəni MƏCBURİDİR.');
     if (strlen(sms_translit($metn)) > SMS_MAX_LEN) fail(400, 'Mətn çox uzundur (latın hərfləri ilə ' . strlen(sms_translit($metn)) . ' > ' . SMS_MAX_LEN . ' simvol).');
     $aktiv = sa_bool($body['aktiv'] ?? 1);
     $id = (string) ($body['id'] ?? '');
@@ -101,7 +102,7 @@ if ($op === 'template-save') {
     $pdo->beginTransaction();
     try {
         $off = [];
-        if (in_array($nov, ['payment', 'sale'], true) && $aktiv) {   // ödəniş və satış üçün yalnız BİR aktiv şablon
+        if (in_array($nov, ['payment', 'sale', 'otp'], true) && $aktiv) {   // ödəniş, satış və OTP üçün yalnız BİR aktiv şablon
             $o = $pdo->prepare("SELECT id, ad FROM sms_templates WHERE nov = ? AND aktiv = 1 AND id <> ?"); $o->execute([$nov, $id]); $off = $o->fetchAll();
             $pdo->prepare("UPDATE sms_templates SET aktiv = 0, updatedAt = ? WHERE nov = ? AND aktiv = 1 AND id <> ?")->execute([$now, $nov, $id]);
         }
@@ -216,6 +217,7 @@ if ($op === 'resend') {
         if (!$sc->fetchColumn()) fail(403, 'Bu müqavilə əhatənizdə deyil.');
     }
     if ($l['status'] !== 'failed') fail(409, 'Yalnız «göndərilmədi» statuslu SMS yenidən göndərilə bilər.');
+    if ($l['nov'] === 'otp') fail(409, 'OTP SMS-i yenidən göndərilmir — kodun müddəti bitib; satıcı yeni kod göndərməlidir.');
     $dn = $pdo->prepare("SELECT 1 FROM sms_log WHERE retryOf = ? AND status = 'sent'"); $dn->execute([$l['id']]);
     if ($dn->fetchColumn()) fail(409, 'Bu SMS artıq yenidən göndərilib.');
     $e = ['nov' => $l['nov'], 'contractId' => $l['contractId'], 'customerId' => $l['customerId'], 'paymentId' => $l['paymentId'], 'msisdn' => $l['msisdn'],

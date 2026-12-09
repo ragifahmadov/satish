@@ -284,3 +284,11 @@ Bu fayl brauzerdən açılmır (`.htaccess`). Yeni ekran/hesabat/skript əlavə 
    ayın tarixli satışlar (`period_import_locked`; yoxlama səhifəsində hüququn olub-olmadığı yazılır; xəta mətnində hüquq adı). Səbəb soruşulmur. Loga: ödənişdə əlavə `PERIOD_WRITE` sətri (ayın adı), idxalın IMPORT
    xülasəsində «Bağlanmış aya yazılan müqavilə» sayı. Bağlanmış ayın yekunu (şəkil) avtomatik dəyişmir — «Hesabat ayları» ekranında yalnız
    admin «Yekunu yenidən hesabla» (`periods-api.php?op=resnap`, log `PERIOD_RESNAP` köhnə → yeni). Mobil təhsilat dəyişmir (yalnız bu gün).
+47. **Satış (mobil): müştərinin OTP təsdiqi** (`field_sales.php` → `fs_otp_*`, `satis-api.php?op=otp-send`; cədvəl `field_sale_otps`,
+   `field_sales.otpStatus/otpId/otpVerifiedAt/otpSkipReason` — avtomatik). Satış YALNIZ müştərinin təsdiq kodu ilə yazılır: kodu SERVER
+   yaradır (6 rəqəm, `random_int`), daxil edilmiş nömrəyə SMS (növ `otp`, şablonda `{kod}` MƏCBURİ, bir aktiv şablon, qadağa tətbiq olunmur);
+   5 dəq. keçərli, 3 səhv cəhd, yenidən göndərmə ≥ 60 san., satışa ən çox 3 göndərmə. Kod satışın məlumatına bağlıdır (FİN, nömrə,
+   satış, xidmət, satıcı — sha256); dəyişsə kod etibarsızdır. Kod HEÇ YERDƏ açıq saxlanmır: `password_hash`, `sms_log` və OTP sətrində
+   gizlədilmiş mətn + tam mətnin sha256-ı, provayder ID-si (sübut üçün). SMS gəlməsə — «OTP-siz» (səbəb MƏCBURİ), ofisdə «OTP-siz»
+   nişanı və filtr. Logda `FIELD_SALE` → «OTP» (təsdiqləndi / OTP-siz + səbəb, göndərmə sayı, provayder ID, sha256). OTP SMS-ləri satış
+   yazılanda `fieldSaleId` ilə bağlanır («SMS-lər» hesabatında satıcı əhatəsi); yenidən göndərilmir. Satış SMS-i (`sale`) artıq göndərilmir.

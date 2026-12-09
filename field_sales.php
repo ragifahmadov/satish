@@ -33,7 +33,94 @@ function fs_ensure($pdo) {
         id CHAR(36) NOT NULL PRIMARY KEY, fieldSaleId CHAR(36) NOT NULL, kind VARCHAR(10) NOT NULL, mime VARCHAR(30) NOT NULL,
         size INT NOT NULL, width INT NULL, height INT NULL, data MEDIUMTEXT NOT NULL, createdAt DATETIME NOT NULL"
         . ($my ? ", KEY ix_fsp_sale (fieldSaleId)" : "") . ")" . $cs);
+    // OTP (QAYDALAR 47): bir satış (clientId) üçün bir sətir; kod — yalnız heş (password_hash); mətn — kod gizlədilmiş + tam mətnin sha256-ı
+    $pdo->exec("CREATE TABLE IF NOT EXISTS field_sale_otps (
+        id CHAR(36) NOT NULL PRIMARY KEY, clientId CHAR(36) NOT NULL, userId VARCHAR(36) NULL, salespersonId CHAR(36) NOT NULL,
+        phone VARCHAR(20) NOT NULL, dataHash CHAR(64) NOT NULL, codeHash VARCHAR(255) NOT NULL, createdAt DATETIME NOT NULL, lastSentAt DATETIME NOT NULL,
+        expiresAt DATETIME NOT NULL, sends INT NOT NULL, attempts INT NOT NULL, status VARCHAR(10) NOT NULL, metnMasked TEXT NULL, metnSha256 CHAR(64) NULL,
+        providerId VARCHAR(40) NULL, verifiedAt DATETIME NULL, fieldSaleId CHAR(36) NULL"
+        . ($my ? ", UNIQUE KEY uq_fso_client (clientId)" : ", UNIQUE (clientId)") . ")" . $cs);
+    foreach (['otpStatus' => 'VARCHAR(10) NULL', 'otpId' => 'CHAR(36) NULL', 'otpVerifiedAt' => 'DATETIME NULL', 'otpSkipReason' => 'VARCHAR(255) NULL'] as $col => $def) {
+        try { $pdo->query("SELECT $col FROM field_sales WHERE 1 = 0"); }
+        catch (Throwable $e) { $pdo->exec("ALTER TABLE field_sales ADD COLUMN $col $def"); }
+    }
     $done = true;
+}
+
+/* ---------- OTP: satışın müştəri tərəfindən təsdiqi (QAYDALAR 47) ----------
+   Kodu SERVER yaradır (6 rəqəm, random_int), müştərinin daxil edilmiş nömrəsinə SMS (növ 'otp', şablonda {kod} məcburi; qadağa tətbiq
+   olunmur — razılıq məcburidir). Kod 5 dəq. keçərlidir, 3 səhv cəhd, yenidən göndərmə ≥ 60 san. sonra, bir satışa ən çox 3 göndərmə.
+   Kod satışın məlumatına bağlıdır (dataHash: FİN, nömrə, satış, xidmət, satıcı) — dəyişsə köhnə kod etibarsızdır. Satıcı kodu görmür;
+   bazada və sms_log-da kod saxlanmır (heş və gizlədilmiş mətn + tam mətnin sha256-ı). SMS gəlmirsə satış OTP-siz yazıla bilər —
+   səbəb MƏCBURİ, ofisdə «OTP-siz» nişanı. Satış SMS-i (növ 'sale') artıq göndərilmir — OTP SMS-i onu əvəz edir. */
+const FS_OTP_TTL = 300, FS_OTP_RESEND = 60, FS_OTP_MAX_SENDS = 3, FS_OTP_MAX_ATTEMPTS = 3;
+
+function fs_otp_hash($sp, $v) {
+    return hash('sha256', implode('|', [$sp, $v['fin'], $v['phone'], number_format((float) $v['satis'], 2, '.', ''), number_format((float) $v['xidmet'], 2, '.', '')]));
+}
+function fs_otp_get($pdo, $clientId) {
+    $st = $pdo->prepare("SELECT * FROM field_sale_otps WHERE clientId = ?"); $st->execute([(string) $clientId]);
+    return $st->fetch() ?: null;
+}
+function fs_utc_ts($s) { return (new DateTime((string) $s, new DateTimeZone('UTC')))->getTimestamp(); }
+
+// Kod göndər (və ya yenidən). $v — fs_validate_basic nəticəsi. Qaytarır cavab massivi; xətada fail().
+function fs_otp_send($pdo, $ctx, $clientId, $sp, $v) {
+    sms_ensure($pdo);
+    $now = time();
+    $o = fs_otp_get($pdo, $clientId);
+    if ($o) {
+        if ((string) $o['salespersonId'] !== $sp) fail(409, 'Bu sorğu artıq başqa satıcı üçün işlənib.');
+        if ($o['status'] === 'verified') fail(409, 'Bu satış artıq OTP ilə təsdiqlənib.');
+        $wait = FS_OTP_RESEND - ($now - fs_utc_ts($o['lastSentAt']));
+        if ($wait > 0) fail(429, 'Yeni kodu ' . $wait . ' saniyə sonra göndərmək olar.');
+        if ((int) $o['sends'] >= FS_OTP_MAX_SENDS) fail(429, 'Kod ' . FS_OTP_MAX_SENDS . ' dəfə göndərilib — limit bitib. SMS gəlmirsə satışı «OTP-siz» yazın (səbəb ilə).');
+    }
+    $t = $pdo->query("SELECT metn FROM sms_templates WHERE nov = 'otp' AND aktiv = 1 ORDER BY updatedAt DESC LIMIT 1")->fetchColumn();
+    if ($t === false) fail(409, 'Aktiv OTP SMS şablonu yoxdur (SMS şablonları → növ «OTP»). Satışı «OTP-siz» yaza bilərsiniz.');
+    $msisdn = sms_msisdn($v['phone']);
+    $code = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+    $vars = ['fin' => $v['fin'], 'tarix' => period_fmt(baku_today()), 'mebleg' => sms_money($v['satis']), 'xidmet' => sms_money($v['xidmet']),
+        'cemi' => sms_money((float) $v['satis'] + (float) $v['xidmet']), 'satici' => audit_ref_label($pdo, 'salespeople', $sp)];
+    $text = sms_render($t, $vars + ['kod' => $code]);
+    $masked = sms_render($t, $vars + ['kod' => '******']);
+    if ($text === '' || strlen($text) > SMS_MAX_LEN) fail(409, 'OTP mətni boşdur və ya çox uzundur.');
+    $id = $o ? $o['id'] : make_uuid();
+    $nowS = gmdate('Y-m-d H:i:s', $now); $exp = gmdate('Y-m-d H:i:s', $now + FS_OTP_TTL);
+    [$ok, $prov, $codeErr, $err] = sms_http_send($msisdn, $text);
+    $hash = password_hash($code, PASSWORD_DEFAULT);
+    if ($o) {
+        $pdo->prepare("UPDATE field_sale_otps SET phone = ?, dataHash = ?, codeHash = ?, lastSentAt = ?, expiresAt = ?, sends = sends + 1, attempts = 0, status = ?, metnMasked = ?, metnSha256 = ?, providerId = ? WHERE id = ?")
+            ->execute([$v['phone'], fs_otp_hash($sp, $v), $ok ? $hash : '', $nowS, $exp, $ok ? 'pending' : 'failed', $masked, hash('sha256', $text), $prov, $id]);
+    } else {
+        $pdo->prepare("INSERT INTO field_sale_otps (id, clientId, userId, salespersonId, phone, dataHash, codeHash, createdAt, lastSentAt, expiresAt, sends, attempts, status, metnMasked, metnSha256, providerId)
+            VALUES (?,?,?,?,?,?,?,?,?,?,1,0,?,?,?,?)")->execute([$id, $clientId, (string) ($ctx['id'] ?? ''), $sp, $v['phone'], fs_otp_hash($sp, $v), $ok ? $hash : '', $nowS, $nowS, $exp,
+            $ok ? 'pending' : 'failed', $masked, hash('sha256', $text), $prov]);
+    }
+    $code = null; $text = null;   // kod yaddaşda qalmasın
+    sms_log_write($pdo, $ctx, ['nov' => 'otp', 'msisdn' => $msisdn, 'metn' => $masked, 'parts' => sms_parts($masked), 'status' => $ok ? 'sent' : 'failed',
+        'providerId' => $prov, 'errorCode' => $codeErr, 'errorText' => $err, 'opId' => $id]);   // opId = OTP sətri: satış yazılanda fieldSaleId bağlanır
+    $o2 = fs_otp_get($pdo, $clientId);
+    if (!$ok) fail(502, 'Kod göndərilmədi: ' . $err . ((int) $o2['sends'] < FS_OTP_MAX_SENDS ? ' Bir az sonra yenidən cəhd edin və ya satışı «OTP-siz» yazın.' : ' Satışı «OTP-siz» yazın (səbəb ilə).'));
+    return ['ok' => true, 'to' => '+' . $msisdn, 'ttl' => FS_OTP_TTL, 'resendIn' => FS_OTP_RESEND, 'sendsLeft' => FS_OTP_MAX_SENDS - (int) $o2['sends']];
+}
+
+// Satış yazılmazdan əvvəl kodun yoxlanması. Səhvdə cəhd sayı artır (ayrıca yazılır) və fail(). Uğurda OTP sətri qaytarılır.
+function fs_otp_check($pdo, $clientId, $sp, $v, $code) {
+    $o = fs_otp_get($pdo, $clientId);
+    if (!$o || $o['status'] === 'failed') fail(400, 'Əvvəlcə müştəriyə kod göndərin.');
+    if ((string) $o['salespersonId'] !== $sp) fail(409, 'Bu sorğu artıq başqa satıcı üçün işlənib.');
+    if ($o['status'] === 'verified') return $o;
+    if ($o['status'] === 'locked' || (int) $o['attempts'] >= FS_OTP_MAX_ATTEMPTS) fail(400, 'Səhv cəhdlərin sayı bitib — yeni kod göndərin.');
+    if (time() > fs_utc_ts($o['expiresAt'])) fail(400, 'Kodun müddəti (5 dəqiqə) bitib — yeni kod göndərin.');
+    if (!hash_equals((string) $o['dataHash'], fs_otp_hash($sp, $v))) fail(400, 'Kod göndəriləndən sonra satışın məlumatı (FİN, nömrə, məbləğ) dəyişib — yeni kod göndərin.');
+    $code = preg_replace('/\D+/', '', (string) $code);
+    if (strlen($code) !== 6 || !password_verify($code, (string) $o['codeHash'])) {
+        $att = (int) $o['attempts'] + 1;
+        $pdo->prepare("UPDATE field_sale_otps SET attempts = ?, status = ? WHERE id = ?")->execute([$att, $att >= FS_OTP_MAX_ATTEMPTS ? 'locked' : 'pending', $o['id']]);
+        fail(400, $att >= FS_OTP_MAX_ATTEMPTS ? 'Kod səhvdir. Səhv cəhdlərin sayı bitib — yeni kod göndərin.' : 'Kod səhvdir (qalan cəhd: ' . (FS_OTP_MAX_ATTEMPTS - $att) . ').');
+    }
+    return $o;
 }
 
 function fs_norm_fin($v) { return strtoupper(preg_replace('/\s+/', '', (string) $v)); }
@@ -98,7 +185,8 @@ function fs_photo_parse($dataUrl) {
 }
 
 // Daxil olan sahələrin yoxlanması: [xəta mətni | '', təmiz dəyərlər]
-function fs_validate($body) {
+// FİN, nömrə, məbləğlər (OTP göndərmək üçün də): [xəta | '', ['fin', 'phone', 'satis', 'xidmet']]
+function fs_validate_basic($body) {
     $fin = fs_norm_fin($body['fin'] ?? '');
     if (!fs_valid_fin($fin)) return ['FİN 7 simvol olmalıdır (latın hərfləri və rəqəmlər).', null];
     $phone = fs_norm_phone($body['phone'] ?? '');
@@ -110,6 +198,12 @@ function fs_validate($body) {
     $xidmet = $xv === '' ? 0.0 : fs_money($xv);
     if ($xidmet === null || $xidmet < 0) return ['Xidmət/çatdırılma məbləğini düzgün daxil edin (0 ola bilər).', null];
     if ($xidmet > 1000000) return ['Xidmət/çatdırılma məbləği çox böyükdür.', null];
+    return ['', ['fin' => $fin, 'phone' => $phone, 'satis' => $satis, 'xidmet' => $xidmet]];
+}
+function fs_validate($body) {
+    [$e0, $b0] = fs_validate_basic($body);
+    if ($e0 !== '') return [$e0, null];
+    ['fin' => $fin, 'phone' => $phone, 'satis' => $satis, 'xidmet' => $xidmet] = $b0;
     $lat = $body['lat'] ?? null; $lng = $body['lng'] ?? null;
     if (!is_numeric($lat) || !is_numeric($lng) || abs((float) $lat) > 90 || abs((float) $lng) > 180 || ((float) $lat == 0 && (float) $lng == 0)) {
         return ['Konum (GPS) alınmayıb — telefonda konumu açın və yenidən cəhd edin.', null];
@@ -132,6 +226,7 @@ function fs_validate($body) {
 function fs_out_row($pdo, $r) {
     return ['id' => $r['id'], 'tarix' => (string) $r['tarix'], 'fin' => $r['fin'], 'phone' => $r['phone'], 'satis' => (float) $r['satis'], 'xidmet' => (float) $r['xidmet'],
         'cemi' => round((float) $r['satis'] + (float) $r['xidmet'], 2), 'status' => $r['status'],
+        'otp' => (string) ($r['otpStatus'] ?? ''), 'otpSkipReason' => (string) ($r['otpSkipReason'] ?? ''),
         'salesperson' => audit_ref_label($pdo, 'salespeople', $r['salespersonId'])];
 }
 
@@ -199,6 +294,9 @@ function fs_review_list($pdo, $ctx, $f) {
     if ($f['from'] !== '') { $w[] = 'fs.tarix >= :fr'; $p[':fr'] = $f['from']; }
     if ($f['to'] !== '') { $w[] = 'fs.tarix <= :to'; $p[':to'] = $f['to']; }
     if ($f['satici'] !== '') { $w[] = 'fs.salespersonId = :sp'; $p[':sp'] = $f['satici']; }
+    if (($f['otp'] ?? '') === 'verified') $w[] = "fs.otpStatus = 'verified'";
+    elseif (($f['otp'] ?? '') === 'skipped') $w[] = "fs.otpStatus = 'skipped'";
+    elseif (($f['otp'] ?? '') === 'none') $w[] = "(fs.otpStatus IS NULL OR fs.otpStatus = '')";
     $st = $pdo->prepare("SELECT fs.*, c.nomre AS cNomre, c.muddet AS cMuddet, cu.soyad, cu.ad, cu.ataAdi
         FROM field_sales fs LEFT JOIN contracts c ON c.id = fs.contractId LEFT JOIN customers cu ON cu.id = fs.customerId
         WHERE " . implode(' AND ', $w) . " ORDER BY fs.createdAt DESC LIMIT 2000");
@@ -219,7 +317,9 @@ function fs_review_row($pdo, $r) {
         'contractNo' => (string) ($r['cNomre'] ?? ''), 'incomplete' => (string) ($r['contractId'] ?? '') !== '' && (trim((string) ($r['cNomre'] ?? '')) === '' || (int) ($r['cMuddet'] ?? 0) <= 0),
         'lat' => (float) $r['lat'], 'lng' => (float) $r['lng'], 'acc' => $r['accuracy'] !== null ? (int) $r['accuracy'] : null,
         'overdueAtSale' => $r['overdue'] !== null ? (float) $r['overdue'] : null,
-        'reviewedAt' => $rv, 'reviewedBy' => (string) ($r['reviewedBy'] ?? ''), 'rejectReason' => (string) ($r['rejectReason'] ?? '')];
+        'reviewedAt' => $rv, 'reviewedBy' => (string) ($r['reviewedBy'] ?? ''), 'rejectReason' => (string) ($r['rejectReason'] ?? ''),
+        'otp' => (string) ($r['otpStatus'] ?? ''), 'otpSkipReason' => (string) ($r['otpSkipReason'] ?? ''),
+        'otpAt' => !empty($r['otpVerifiedAt']) ? (new DateTime($r['otpVerifiedAt'], new DateTimeZone('UTC')))->setTimezone(new DateTimeZone('Asia/Baku'))->format('Y-m-d H:i:s') : ''];
 }
 // Bir satış (əhatə daxilində) və ya null
 function fs_review_get($pdo, $ctx, $id) {

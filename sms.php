@@ -12,12 +12,14 @@
 //    yazılandan SONRA; ödəniş həmişə qalır; bir ödənişə bir SMS (sms_log-da həmin ödəniş üçün sətir varsa yenidən göndərilmir).
 //  * Hər SMS cəhdi sms_log-a (göndərildi / göndərilmədi / keçildi + səbəb) və dəyişiklik loguna (audit_event SMS) yazılır.
 
-const SMS_TYPES = ['payment' => 'Ödəniş', 'overdue' => 'Gecikmə', 'ads' => 'Reklam', 'sale' => 'Satış'];
+const SMS_TYPES = ['payment' => 'Ödəniş', 'overdue' => 'Gecikmə', 'ads' => 'Reklam', 'sale' => 'Satış', 'otp' => 'OTP'];
 const SMS_VARS = ['ad', 'soyad', 'tam_ad', 'muqavile', 'tarix', 'mebleg', 'qaliq', 'qrafik_borc', 'gecikme_ay'];
 // Satış SMS-inin dəyişənləri (müqavilə hələ yoxdur): {mebleg} = satış məbləği, {xidmet} = xidmət/çatdırılma, {cemi} = ikisinin cəmi
 const SMS_SALE_VARS = ['fin', 'tarix', 'mebleg', 'xidmet', 'cemi', 'satici'];
 const SMS_BAN_COLS = ['payment' => 'tPayment', 'overdue' => 'tOverdue', 'ads' => 'tAds', 'sale' => 'tSale'];
-function sms_type_vars($nov) { return $nov === 'sale' ? SMS_SALE_VARS : SMS_VARS; }
+// OTP (satışın müştəri tərəfindən təsdiqi, QAYDALAR 47): satış dəyişənləri + {kod} (MƏCBURİ)
+const SMS_OTP_VARS = ['fin', 'tarix', 'mebleg', 'xidmet', 'cemi', 'satici', 'kod'];
+function sms_type_vars($nov) { return $nov === 'sale' ? SMS_SALE_VARS : ($nov === 'otp' ? SMS_OTP_VARS : SMS_VARS); }
 const SMS_MOBILE_CODES = ['10', '50', '51', '55', '60', '70', '77', '99'];
 const SMS_MAX_LEN = 612;
 const SMS_DEFAULT_URL = 'https://html.smilesms.az:8443/SmileWS2/webSmppBulk.jsp';

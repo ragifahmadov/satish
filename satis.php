@@ -1,7 +1,7 @@
 <?php
 // Mobil satış ekranı (satıcılar üçün; QAYDALAR 44): FİN, mobil nömrə, satış məbləği, xidmət/çatdırılma, vəsiqənin ön tərəfinin şəkli (kamera),
 // malın şəkli (1–3, 1-ci məcburi),
-// konum (GPS) → təsdiq ekranı. İstifadəçi həm təhsilatçıya bağlıdırsa başlıqda «Təhsilat» keçidi → yazı (satis-api.php) → satış SMS-i. Yüngül səhifədir: ümumi siyahılar yüklənmir.
+// konum (GPS) → təsdiq ekranı → müştəriyə OTP (təsdiq kodu, QAYDALAR 47; SMS gəlməsə — səbəb ilə OTP-siz). İstifadəçi həm təhsilatçıya bağlıdırsa başlıqda «Təhsilat» keçidi → yazı (satis-api.php) → satış SMS-i. Yüngül səhifədir: ümumi siyahılar yüklənmir.
 // Bütün yoxlamalar serverdə təkrarlanır; brauzer yalnız rahatlıq üçün yoxlayır.
 require_once __DIR__ . '/auth.php';
 require_login(false);
@@ -58,6 +58,9 @@ header('Content-Type: text/html; charset=utf-8');
   .tag{display:inline-block;padding:4px 9px;border-radius:10px;font-size:13px;font-weight:600;white-space:normal;}
   .t-ok{background:var(--green-bg);color:var(--green);} .t-warn{background:#FFF1D0;color:#8A5A00;}
   .gap{height:10px;}
+  .lnk{background:none;border:none;color:var(--accent-d);font-size:15px;font-weight:600;padding:10px 0 0;font-family:inherit;text-decoration:underline;}
+  input.otp{font-size:28px;letter-spacing:8px;text-align:center;font-weight:700;}
+  textarea.in{width:100%;font-size:16px;padding:12px;border:1.5px solid var(--border);border-radius:12px;font-family:inherit;}
   .loc{font-size:14px;display:flex;justify-content:space-between;align-items:center;gap:8px;}
 </style>
 </head>
@@ -203,7 +206,9 @@ function toConfirm(){
   else if(!S.loc) e='Konum alınmayıb — telefonda konumu açın və «Yenidən cəhd» basın.';
   if(e){ S.formErr=e; render(); return; }
   S.formErr=''; S.sendErr='';
-  S.pend={clientId:uuid(), fin:S.fin, phone:S.phone, satis, xidmet};   // clientId: təkrar cəhddə eyni qalır
+  // clientId: məlumat dəyişməyibsə eyni qalır (göndərilmiş OTP keçərli qalır); dəyişibsə — yeni satış, yeni kod lazımdır
+  const key=[S.fin,phoneDigits(S.phone),satis.toFixed(2),xidmet.toFixed(2)].join('|');
+  if(!S.pend || S.pend.key!==key){ S.pend={clientId:uuid(), key, fin:S.fin, phone:S.phone, satis, xidmet}; S.otp=otpFresh(); }
   S.view='confirm'; render(); lookup();
 }
 function renderConfirm(){
@@ -219,21 +224,57 @@ function renderConfirm(){
       <div class="gap"></div><div class="photo"><img src="${S.photo}" alt=""><div class="muted">Vəsiqənin ön tərəfi</div></div>
       <div class="gap"></div><div class="muted" style="margin-bottom:6px;">Malın şəkli (${S.products.length})</div><div class="prods" id="c-prods">${S.products.map(src=>`<div class="prod"><img src="${src}" alt=""></div>`).join('')}</div></div>
     <div id="warns">${warningsHtml()}</div>
-    <div class="warn" style="background:var(--bg);color:var(--muted);">Təsdiqdən sonra satışı dəyişmək mümkün olmayacaq; müştəriyə satış SMS-i göndəriləcək. Satışı ofis yoxlayacaq.</div>
-    ${S.sendErr?`<div class="err">${esc(S.sendErr)}</div>`:''}
-    <button class="btn btn-primary" id="confirm-btn" data-act="send"${S.sending?' disabled':''}>${S.sending?'Göndərilir…':(S.sendErr?'Yenidən cəhd et':'Təsdiq et')}</button>
+    ${otpHtml()}
+    <div class="warn" style="background:var(--bg);color:var(--muted);">Təsdiqdən sonra satışı dəyişmək mümkün olmayacaq. Satışı ofis yoxlayacaq.</div>
+    ${S.sendErr?`<div class="err" id="send-err">${esc(S.sendErr)}</div>`:''}
+    <button class="btn btn-primary" id="confirm-btn" data-act="send"${S.sending||!otpReady()?' disabled':''}>${S.sending?'Göndərilir…':(S.otp.skip?'OTP-siz təsdiq et':'Təsdiq et')}</button>
     <div class="gap"></div><button class="btn btn-ghost" data-act="back"${S.sending?' disabled':''}>Geri</button>`;
 }
+/* ---- OTP: müştərinin təsdiq kodu (kodu server yaradır və göndərir; satıcı kodu görmür) ---- */
+function otpFresh(){ return {sent:false, to:'', resendAt:0, sendsLeft:3, err:'', busy:false, code:'', skip:false, reason:''}; }
+S.otp=otpFresh();
+let otpTimer=null;
+function otpReady(){ const o=S.otp; return o.skip ? o.reason.trim().length>0 : (o.sent && /^\d{6}$/.test(o.code)); }
+function otpWait(){ return Math.max(0, Math.ceil((S.otp.resendAt-Date.now())/1000)); }
+function otpHtml(){
+  const o=S.otp, p=S.pend;
+  if(o.skip) return `<div class="card" id="otp-card"><div style="font-weight:600;margin-bottom:6px;">OTP-siz yazmaq</div>
+      <div class="muted" style="margin-bottom:8px;">Müştəriyə kod gəlmirsə, səbəbi yazın. Satış ofisdə «OTP-siz» nişanı ilə görünəcək.</div>
+      <textarea class="in" id="otp-reason" rows="2" maxlength="250" placeholder="Səbəb (məs. SMS gəlmədi, şəbəkə yoxdur)">${esc(o.reason)}</textarea>
+      <button class="lnk" data-act="otp-unskip">‹ Kodla təsdiqə qayıt</button></div>`;
+  const w=otpWait();
+  return `<div class="card" id="otp-card"><div style="font-weight:600;margin-bottom:6px;">Müştərinin təsdiqi (OTP)</div>
+    ${o.sent?`<div class="okb" id="otp-sent">Kod göndərildi: ${esc(o.to)}. Müştəridən 6 rəqəmli kodu soruşun.</div>
+      <input class="in otp" id="otp-code" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="••••••" value="${esc(o.code)}">
+      <div class="gap"></div><button class="btn btn-ghost btn-sm" id="otp-resend" data-act="otp-send"${w>0||o.busy||o.sendsLeft<=0?' disabled':''}>${o.sendsLeft<=0?'Göndərmə limiti bitib':(w>0?'Yenidən göndər ('+w+')':'Yenidən göndər')}</button>`
+      :`<div class="muted" style="margin-bottom:10px;">Müştərinin nömrəsinə (${esc(fmtPhone(p.phone))}) satışın məlumatı ilə təsdiq kodu göndəriləcək. Müştəri kodu sizə deyir, siz daxil edirsiniz.</div>
+      <button class="btn btn-primary" id="otp-send" data-act="otp-send"${o.busy?' disabled':''}>${o.busy?'Göndərilir…':'Müştəriyə kod göndər'}</button>`}
+    ${o.err?`<div class="err" id="otp-err">${esc(o.err)}</div>`:''}
+    <button class="lnk" data-act="otp-skip" id="otp-skip">SMS gəlmir — OTP-siz yaz</button></div>`;
+}
+async function otpSend(){
+  const o=S.otp, p=S.pend; if(o.busy) return;
+  o.busy=true; o.err=''; render();
+  try{
+    const j=await getJson('satis-api.php?op=otp-send',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({clientId:p.clientId, fin:p.fin, phone:p.phone, satis:p.satis, xidmet:p.xidmet})});
+    o.sent=true; o.to=j.to; o.resendAt=Date.now()+j.resendIn*1000; o.sendsLeft=j.sendsLeft; o.code='';
+  }catch(e){ o.err=e.message; }
+  o.busy=false; render();
+  clearInterval(otpTimer); otpTimer=setInterval(()=>{ const b=document.getElementById('otp-resend'); if(!b){ clearInterval(otpTimer); return; }
+    const w=otpWait(); if(S.otp.sendsLeft>0){ b.textContent=w>0?'Yenidən göndər ('+w+')':'Yenidən göndər'; b.disabled=w>0||S.otp.busy; } if(w<=0) clearInterval(otpTimer); },1000);
+}
+function refreshConfirmBtn(){ const b=document.getElementById('confirm-btn'); if(b) b.disabled=S.sending||!otpReady(); }
 async function send(){
-  if(S.sending) return;
-  const p=S.pend;
+  if(S.sending || !otpReady()) return;
+  const p=S.pend, o=S.otp;
   S.sending=true; S.sendErr=''; render();
   try{
-    const saved=await getJson('satis-api.php?op=save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
-      clientId:p.clientId, fin:p.fin, phone:p.phone, satis:p.satis, xidmet:p.xidmet, photo:S.photo, products:S.products, lat:S.loc.lat, lng:S.loc.lng, acc:S.loc.acc})});
-    S.done={fin:saved.fin, satis:saved.satis, xidmet:saved.xidmet, cemi:saved.cemi, tarix:saved.tarix, at:new Date(), sms:saved._sms||null};
+    const saved=await getJson('satis-api.php?op=save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.assign({
+      clientId:p.clientId, fin:p.fin, phone:p.phone, satis:p.satis, xidmet:p.xidmet, photo:S.photo, products:S.products, lat:S.loc.lat, lng:S.loc.lng, acc:S.loc.acc},
+      o.skip?{otpSkip:true, otpSkipReason:o.reason.trim()}:{otpCode:o.code}))});
+    S.done={fin:saved.fin, satis:saved.satis, xidmet:saved.xidmet, cemi:saved.cemi, tarix:saved.tarix, at:new Date(), otp:saved.otp||'', otpSkipReason:saved.otpSkipReason||''};
     S.pend=null; S.view='done';
-  }catch(e){ S.sendErr='Göndərilmədi: '+e.message+' Satış yazılmayıbsa yenidən cəhd edin — təkrar yazılmayacaq.'; }
+  }catch(e){ S.sendErr=/kod|Kod|OTP/.test(e.message)?e.message:('Göndərilmədi: '+e.message+' Satış yazılmayıbsa yenidən cəhd edin — təkrar yazılmayacaq.'); if(/Kod səhvdir/.test(e.message)) S.otp.code=''; }
   S.sending=false; render();
 }
 function renderDone(){
@@ -242,7 +283,7 @@ function renderDone(){
       <div class="big">${fmtMoney(x.cemi)}</div><div>FİN <b>${esc(x.fin)}</b></div>
       <div class="muted" style="margin-top:4px;">satış ${fmtMoney(x.satis)} · xidmət/çatdırılma ${fmtMoney(x.xidmet)}</div>
       <div class="muted" style="margin-top:6px;">${fmtDate(x.tarix)} · ${String(x.at.getHours()).padStart(2,'0')}:${String(x.at.getMinutes()).padStart(2,'0')} · ofis yoxlamasını gözləyir</div>
-      ${x.sms?`<div id="sms-result" class="tag ${x.sms.status==='sent'?'t-ok':'t-warn'}" style="margin-top:10px;">${esc(x.sms.text)}</div>`:''}</div>
+      <div id="otp-result" class="tag ${x.otp==='verified'?'t-ok':'t-warn'}" style="margin-top:10px;">${x.otp==='verified'?'Müştəri OTP ilə təsdiqlədi':'OTP-siz yazıldı: '+esc(x.otpSkipReason)}</div></div>
     <button class="btn btn-primary" data-act="new">Yeni satış</button>`;
 }
 
@@ -252,6 +293,8 @@ document.addEventListener('input', e=>{
   else if(id==='phone'){ S.phone=e.target.value; if(phoneOk(S.phone)){ clearTimeout(lookTimer); lookTimer=setTimeout(lookup,400); } }
   else if(id==='satis') S.satis=e.target.value;
   else if(id==='xidmet') S.xidmet=e.target.value;
+  else if(id==='otp-code'){ const v=e.target.value.replace(/\D/g,'').slice(0,6); if(v!==e.target.value) e.target.value=v; S.otp.code=v; refreshConfirmBtn(); }
+  else if(id==='otp-reason'){ S.otp.reason=e.target.value; refreshConfirmBtn(); }
 });
 document.getElementById('cam').addEventListener('change', e=>{ readForm(); loadPhoto(e.target.files&&e.target.files[0]); e.target.value=''; });
 document.addEventListener('click', e=>{
@@ -259,12 +302,15 @@ document.addEventListener('click', e=>{
   const a=t.dataset.act;
   if(a==='cam'){ readForm(); S.camFor='front'; document.getElementById('cam').click(); }
   else if(a==='cam-prod'){ readForm(); S.camFor='product'; document.getElementById('cam').click(); }
+  else if(a==='otp-send') otpSend();
+  else if(a==='otp-skip'){ S.otp.skip=true; S.sendErr=''; render(); const r=document.getElementById('otp-reason'); if(r) r.focus(); }
+  else if(a==='otp-unskip'){ S.otp.skip=false; S.sendErr=''; render(); }
   else if(a==='prod-del'){ readForm(); S.products.splice(Number(t.dataset.i),1); render(); }
   else if(a==='loc') getLoc();
   else if(a==='to-confirm') toConfirm();
   else if(a==='send') send();
   else if(a==='back'){ S.view='form'; S.sendErr=''; render(); }
-  else if(a==='new'){ Object.assign(S,{view:'form', fin:'', phone:'', satis:'', xidmet:'', photo:null, photoInfo:'', products:[], look:null, lookFor:'', lookErr:'', formErr:'', done:null}); render(); getLoc(); const f=document.getElementById('fin'); if(f) f.focus(); }
+  else if(a==='new'){ Object.assign(S,{view:'form', fin:'', phone:'', satis:'', xidmet:'', photo:null, photoInfo:'', products:[], pend:null, otp:otpFresh(), look:null, lookFor:'', lookErr:'', formErr:'', done:null}); render(); getLoc(); const f=document.getElementById('fin'); if(f) f.focus(); }
 });
 render();
 if(BOUND && CAN_SAVE) getLoc();

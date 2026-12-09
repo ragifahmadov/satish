@@ -339,6 +339,9 @@ t('Bağlanmış aya yazmaq: hüquq reyestrdə; yalnız YENİ adi ödəniş (qayt
     && !period_new_payment_allowed(mk([], ['period-write' => true]), 'payments', 'POST', ['emeliyyatNovu' => 'Geri qaytarma'])
     && !period_new_payment_allowed(mk([], ['period-write' => true]), 'payments', 'PUT', ['emeliyyatNovu' => 'Ödəniş'])
     && !period_new_payment_allowed(mk(), 'payments', 'POST', ['emeliyyatNovu' => 'Ödəniş']));
+t('OTP: növ reyestrdə, {kod} OTP-də icazəlidir, digər növlərdə yox; kod məlumata bağlıdır (dəyişəndə heş fərqli)', isset(SMS_TYPES['otp'])
+    && sms_unknown_vars('{kod} {fin} {mebleg}', 'otp') === [] && sms_unknown_vars('{kod}', 'payment') === ['kod']
+    && fs_otp_hash('s', ['fin' => 'A', 'phone' => '1', 'satis' => 10, 'xidmet' => 0]) !== fs_otp_hash('s', ['fin' => 'A', 'phone' => '1', 'satis' => 11, 'xidmet' => 0]));
 $smsC = sms_config();
 t('SMS: provayder ' . ($smsC['ok'] ? 'QURULUB (SMS_USER / SMS_PASS / SMS_NUMBER_ID var)' : 'QURULMAYIB — SMS göndərilməyəcək'), true);
 

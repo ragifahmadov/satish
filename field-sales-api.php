@@ -1,6 +1,6 @@
 <?php
 // «Sahə satışlarının yoxlanması» (Satış (mobil) — 2-ci mərhələ; QAYDALAR 45; qaydalar field_sales.php-də).
-//   GET  field-sales-api.php?op=list&status=&from=&to=&satici=   — siyahı (Baxış; sahə satışı əhatəsi — satıcı)
+//   GET  field-sales-api.php?op=list&status=&from=&to=&satici=&otp=(verified|skipped|none)   — siyahı (Baxış; sahə satışı əhatəsi — satıcı)
 //   GET  field-sales-api.php?op=get&id=                          — kart: satış, vəsiqə şəkli, konum, FİN üzrə xəbərdarlıqlar (Baxış)
 //   POST field-sales-api.php?op=approve {id, fin?}               — təsdiq: müştəri (mövcud / yarımçıq) + yarımçıq müqavilə (Dəyişiklik)
 //   POST field-sales-api.php?op=reject {id, reason}              — rədd, səbəb məcburi (Dəyişiklik)
@@ -30,7 +30,9 @@ $uuid = function ($v) { return is_string($v) && preg_match('/^[0-9a-fA-F-]{36}$/
 
 if ($method === 'GET' && $op === 'list') {
     fs_review_need($pdo, $ctx, 1, 'siyahı');
-    $f = ['status' => (string) ($_GET['status'] ?? ''), 'from' => (string) ($_GET['from'] ?? ''), 'to' => (string) ($_GET['to'] ?? ''), 'satici' => (string) ($_GET['satici'] ?? '')];
+    $f = ['status' => (string) ($_GET['status'] ?? ''), 'from' => (string) ($_GET['from'] ?? ''), 'to' => (string) ($_GET['to'] ?? ''), 'satici' => (string) ($_GET['satici'] ?? ''),
+        'otp' => (string) ($_GET['otp'] ?? '')];
+    if (!in_array($f['otp'], ['', 'verified', 'skipped', 'none'], true)) fail(400, 'OTP filtri düzgün deyil.');
     if ($f['status'] !== '' && !isset(FS_STATUS[$f['status']])) fail(400, 'Status düzgün deyil.');
     foreach (['from', 'to'] as $k) { if ($f[$k] !== '' && !period_valid_date($f[$k])) fail(400, 'Tarix düzgün deyil.'); }
     if ($f['from'] !== '' && $f['to'] !== '' && $f['from'] > $f['to']) fail(400, 'Başlanğıc tarixi son tarixdən böyük ola bilməz.');
@@ -48,7 +50,16 @@ if ($method === 'GET' && $op === 'get') {
         if ($x['kind'] === 'front') { if (!$p) $p = $x; }
         elseif (strpos($x['kind'], 'product') === 0) $products[] = ['src' => 'data:' . $x['mime'] . ';base64,' . $x['data'], 'size' => $x['width'] . '×' . $x['height']];
     }
-    fr_out(['row' => fs_review_row($pdo, $r), 'look' => $r['status'] === 'new' ? fs_lookup($pdo, $r['fin'], $r['phone']) : null,
+    $otp = null;
+    if (!empty($r['otpId'])) {
+        $oq = $pdo->prepare("SELECT sends, attempts, providerId, metnMasked, metnSha256, lastSentAt, verifiedAt FROM field_sale_otps WHERE id = ?"); $oq->execute([$r['otpId']]);
+        if ($x = $oq->fetch()) {
+            $bk = function ($u) { return $u ? (new DateTime($u, new DateTimeZone('UTC')))->setTimezone(new DateTimeZone('Asia/Baku'))->format('Y-m-d H:i:s') : ''; };
+            $otp = ['sends' => (int) $x['sends'], 'attempts' => (int) $x['attempts'], 'providerId' => (string) ($x['providerId'] ?? ''), 'text' => (string) ($x['metnMasked'] ?? ''),
+                'sha256' => (string) ($x['metnSha256'] ?? ''), 'sentAt' => $bk($x['lastSentAt']), 'verifiedAt' => $bk($x['verifiedAt'])];
+        }
+    }
+    fr_out(['otp' => $otp, 'row' => fs_review_row($pdo, $r), 'look' => $r['status'] === 'new' ? fs_lookup($pdo, $r['fin'], $r['phone']) : null,
         'photo' => $p ? 'data:' . $p['mime'] . ';base64,' . $p['data'] : null, 'photoSize' => $p ? $p['width'] . '×' . $p['height'] : '', 'products' => $products]);
 }
 

@@ -4524,20 +4524,21 @@ async function submitPeriodRename(form){
 
 /* ============ SMS (sms-api.php, report-api.php?report=sms; QAYDALAR 42) ============
    Hüquqlar serverdədir; brauzer yalnız düymələri gizlədir. Mətn göndəriləndə latın hərflərinə çevrilir (7-bit), 1 SMS = 160 simvol. */
-const SMS_TYPES={payment:'Ödəniş',overdue:'Gecikmə',ads:'Reklam',sale:'Satış'};
+const SMS_TYPES={payment:'Ödəniş',overdue:'Gecikmə',ads:'Reklam',sale:'Satış',otp:'OTP'};
 const SMS_VARS=['ad','soyad','tam_ad','muqavile','tarix','mebleg','qaliq','qrafik_borc','gecikme_ay'];
 const SMS_SALE_VARS=['fin','tarix','mebleg','xidmet','cemi','satici'];   // satış SMS-i (sms.php → SMS_SALE_VARS ilə eyni)
-function smsTypeVars(nov){ return nov==='sale'?SMS_SALE_VARS:SMS_VARS; }
+const SMS_OTP_VARS=['fin','tarix','mebleg','xidmet','cemi','satici','kod'];   // OTP (sms.php → SMS_OTP_VARS); {kod} məcburi
+function smsTypeVars(nov){ return nov==='sale'?SMS_SALE_VARS:(nov==='otp'?SMS_OTP_VARS:SMS_VARS); }
 const SMS_SAMPLE={ad:'Əli',soyad:'Vəliyev',tam_ad:'Vəliyev Əli Həsən oğlu',muqavile:'N0123',tarix:'',mebleg:'50.00',qaliq:'250.00',qrafik_borc:'100.00',gecikme_ay:'1'};
-const SMS_SALE_SAMPLE={fin:'5ABC12X',tarix:'',mebleg:'950.00',xidmet:'50.00',cemi:'1000.00',satici:'Məmmədov Rəşad'};
+const SMS_SALE_SAMPLE={fin:'5ABC12X',tarix:'',mebleg:'950.00',xidmet:'50.00',cemi:'1000.00',satici:'Məmmədov Rəşad',kod:'482913'};
 const SMS_BAN_TYPES={tPayment:'Ödəniş',tOverdue:'Gecikmə',tAds:'Reklam',tSale:'Satış'};
-const SMS_GROUP_NOTE={payment:'mobil ekranda ödəniş qəbul olunanda avtomatik; yalnız bir aktiv şablon',sale:'«Satış (mobil)» ekranında satış yazılanda avtomatik, daxil edilmiş nömrəyə; yalnız bir aktiv şablon',overdue:'«Toplu SMS» ekranı üçün',ads:'«Toplu SMS» ekranı üçün'};
+const SMS_GROUP_NOTE={payment:'mobil ekranda ödəniş qəbul olunanda avtomatik; yalnız bir aktiv şablon',sale:'artıq göndərilmir — OTP SMS-i onu əvəz edir',otp:'«Satış (mobil)»: müştərinin təsdiq kodu, daxil edilmiş nömrəyə; {kod} məcburi; yalnız bir aktiv şablon',overdue:'«Toplu SMS» ekranı üçün',ads:'«Toplu SMS» ekranı üçün'};
 function smsTranslit(t){
   const m={'ə':'e','Ə':'E','ş':'s','Ş':'S','ç':'c','Ç':'C','ğ':'g','Ğ':'G','ı':'i','İ':'I','ö':'o','Ö':'O','ü':'u','Ü':'U','₼':'AZN','«':'"','»':'"','“':'"','”':'"','„':'"','‘':"'",'’':"'",'–':'-','—':'-','…':'...','№':'N','\u00a0':' '};
   return String(t||'').split('').map(ch=>m[ch]!==undefined?m[ch]:ch).join('').replace(/[^\x20-\x7E\n]/g,'').replace(/[ \t]+/g,' ').trim();
 }
 function smsParts(t){ const n=t.length; return n<=160?1:Math.ceil(n/153); }
-function smsRender(tpl,nov){ const v=Object.assign({},nov==='sale'?SMS_SALE_SAMPLE:SMS_SAMPLE,{tarix:fmtDate(bakuDateIso())}); return smsTranslit(String(tpl||'').replace(/\{([a-z_]+)\}/g,(a,k)=>v[k]!==undefined?v[k]:a)); }
+function smsRender(tpl,nov){ const v=Object.assign({},(nov==='sale'||nov==='otp')?SMS_SALE_SAMPLE:SMS_SAMPLE,{tarix:fmtDate(bakuDateIso())}); return smsTranslit(String(tpl||'').replace(/\{([a-z_]+)\}/g,(a,k)=>v[k]!==undefined?v[k]:a)); }
 async function smsApi(op, body){
   const r=await fetch('sms-api.php?op='+op, body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   if(!r.ok) throw new Error(await readErr(r,'Server cavabı: '+r.status));
@@ -4597,11 +4598,13 @@ function openSmsTemplate(id){
   openModal(); smsTplPreview();
 }
 function smsVarButtons(nov){ return smsTypeVars(nov).map(v=>`<button type="button" class="btn btn-ghost btn-sm" data-action="sms-var" data-var="${v}">{${v}}</button>`).join(''); }
+const SMS_OTP_DEFAULT='GALAKSI: FIN {fin}, {tarix} tarixde taksitli satis {mebleg} AZN, catdirilma {xidmet} AZN. Tesdiq kodu: {kod}. Kodu saticiya demekle razilasirsiniz.';
 const SMS_SALE_DEFAULT='Hormetli musteri, FIN {fin} uzre {tarix} tarixde {mebleg} AZN satis qeyde alindi, catdirilma {xidmet} AZN. Satici: {satici}. GALAKSI';
 function smsTplNovChanged(){   // yeni şablonda növ dəyişəndə: dəyişən düymələri; mətn defolt idisə — növün defoltu
   const nov=document.getElementById('st-nov').value, t=document.getElementById('st-metn');
   document.getElementById('st-vars').innerHTML=smsVarButtons(nov);
   if(nov==='sale' && /\{(tam_ad|muqavile|qaliq)\}/.test(t.value)) t.value=SMS_SALE_DEFAULT;
+  if(nov==='otp' && !/\{kod\}/.test(t.value)) t.value=SMS_OTP_DEFAULT;
   smsTplPreview();
 }
 function smsTplPreview(){
@@ -4798,7 +4801,8 @@ async function smsResend(id, btn){
 const FS_STATUS={new:['Yoxlanılmayıb','tag-amber'],approved:['Təsdiqlənib','tag-green'],rejected:['Rədd edilib','tag-red']};
 let fsFilters={};
 let fsR={applied:null, rows:[], loading:false, err:'', req:0, cur:null};
-function resetFsFilters(){ const t=bakuDateIso(); fsFilters={status:'new', from:'', to:t, satici:''}; }
+function resetFsFilters(){ const t=bakuDateIso(); fsFilters={status:'new', from:'', to:t, satici:'', otp:''}; }
+const FS_OTP={verified:['OTP ✓','tag-green','OTP ilə təsdiqlənib'],skipped:['OTP-siz','tag-red','OTP-siz (səbəb ilə)'],none:['OTP yoxdur','tag-gray','OTP-dən əvvəlki satış']};
 resetFsFilters();
 const FS_COLUMNS=[
   {th:'<th>Vaxt</th>', xl:'Vaxt (Bakı)', type:'text', width:17, td:r=>`<td style="white-space:nowrap;">${esc(fmtDate(r.at.slice(0,10))+' '+r.at.slice(11))}</td>`, val:r=>fmtDate(r.at.slice(0,10))+' '+r.at.slice(11)},
@@ -4808,6 +4812,7 @@ const FS_COLUMNS=[
   {th:'<th class="num">Satış</th>', xl:'Satış məbləği', type:'money', width:13, td:r=>`<td class="num">${fmtMoney(r.satis)}</td>`, val:r=>r.satis},
   {th:'<th class="num">Xidmət</th>', xl:'Xidmət/çatdırılma', type:'money', width:13, td:r=>`<td class="num">${fmtMoney(r.xidmet)}</td>`, val:r=>r.xidmet},
   {th:'<th>Status</th>', xl:'Status', type:'text', width:14, td:r=>`<td><span class="tag ${FS_STATUS[r.status][1]}">${FS_STATUS[r.status][0]}</span>${r.incomplete?' '+INCOMPLETE_TAG:''}</td>`, val:r=>FS_STATUS[r.status][0]+(r.incomplete?' (yarımçıq)':'')},
+  {th:'<th>OTP</th>', xl:'OTP', type:'text', width:24, td:r=>{ const k=r.otp||'none'; return `<td><span class="tag ${FS_OTP[k][1]}" title="${esc(r.otpSkipReason)}">${FS_OTP[k][0]}</span></td>`; }, val:r=>FS_OTP[r.otp||'none'][2]+(r.otpSkipReason?' — '+r.otpSkipReason:'')},
   {th:'<th>Müştəri / müqavilə</th>', xl:'Müştəri', type:'text', width:28, td:r=>`<td class="muted">${esc(r.customerName||(r.customer?'FİN '+r.fin:''))}${r.contractNo?' · № '+esc(r.contractNo):''}</td>`, val:r=>r.customerName||(r.customer?'FİN '+r.fin:'')},
   {th:'<th>Yoxlayan</th>', xl:'Yoxlayan', type:'text', width:18, td:r=>`<td class="muted" style="font-size:12px;">${esc(r.reviewedBy)}${r.rejectReason?'<div style="color:var(--red);">'+esc(r.rejectReason)+'</div>':''}</td>`, val:r=>r.reviewedBy+(r.rejectReason?' — '+r.rejectReason:'')},
 ];
@@ -4817,6 +4822,7 @@ function fsFilterDescription(f){
   if(f.from) out.push({l:'Tarix (dan)',v:fmtDate(f.from)});
   if(f.to) out.push({l:'Tarix (dək)',v:fmtDate(f.to)});
   if(f.satici) out.push({l:'Satıcı',v:salespersonName(f.satici)});
+  if(f.otp) out.push({l:'OTP',v:FS_OTP[f.otp][2]});
   return out;
 }
 async function fsApi(op, q, body){
@@ -4868,6 +4874,7 @@ function renderFieldSales(){
         <div class="field"><label>Satış tarixindən</label><input type="date" data-fsfilter="from" value="${esc(f.from)}"></div>
         <div class="field"><label>Satış tarixinədək</label><input type="date" data-fsfilter="to" value="${esc(f.to)}"></div>
         <div class="field"><label>Satıcı</label><select data-fsfilter="satici">${o('','Hamısı',f.satici)}${sps.map(x=>o(x.id,fullName(x),f.satici)).join('')}</select></div>
+        <div class="field"><label>OTP</label><select data-fsfilter="otp">${o('','Hamısı',f.otp)}${Object.entries(FS_OTP).map(([k,v])=>o(k,v[2],f.otp)).join('')}</select></div>
       </div>
       ${reportFilterButtonsHtml('field-sales','fs-reset')}
     </div>
@@ -4905,6 +4912,9 @@ async function openFieldSale(id){
           <tr><td class="muted">Satış məbləği</td><td>${fmtMoney(r.satis)}</td></tr>
           <tr><td class="muted">Xidmət/çatdırılma</td><td>${fmtMoney(r.xidmet)}</td></tr>
           <tr><td class="muted">Müqaviləyə</td><td style="font-size:12.5px;">məbləğ ${fmtMoney(r.cemi)}, ilkin ödəniş ${fmtMoney(r.xidmet)}, borc ${fmtMoney(r.satis)}</td></tr>
+          <tr><td class="muted">OTP</td><td id="fs-otp">${r.otp==='verified'?`<span class="tag tag-green">Müştəri təsdiqlədi</span> <span class="muted" style="font-size:12px;">${esc(fmtDate(r.otpAt.slice(0,10))+' '+r.otpAt.slice(11))}</span>`
+            :(r.otp==='skipped'?`<span class="tag tag-red">OTP-siz</span> <span style="font-size:12.5px;">səbəb: ${esc(r.otpSkipReason)}</span>`:'<span class="muted">yoxdur (OTP-dən əvvəlki satış)</span>')}
+            ${j.otp?`<div class="muted" style="font-size:11.5px;margin-top:4px;white-space:normal;">SMS: «${esc(j.otp.text)}» · göndərmə: ${j.otp.sends}, son: ${esc(j.otp.sentAt)} · provayder ID: ${esc(j.otp.providerId||'—')} · sha256: <span style="word-break:break-all;">${esc(j.otp.sha256)}</span></div>`:''}</td></tr>
           <tr><td class="muted">Konum</td><td><a href="${map}" target="_blank" rel="noopener" id="fs-map">Xəritədə aç</a>${r.acc!==null?` <span class="muted" style="font-size:12px;">±${r.acc} m</span>`:''}</td></tr>
           ${r.status!=='new'?`<tr><td class="muted">Yoxlayan</td><td>${esc(r.reviewedBy)} · ${esc(fmtDate(r.reviewedAt.slice(0,10))+' '+r.reviewedAt.slice(11))}</td></tr>`:''}
           ${r.rejectReason?`<tr><td class="muted">Rədd səbəbi</td><td style="color:var(--red);">${esc(r.rejectReason)}</td></tr>`:''}

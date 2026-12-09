@@ -54,6 +54,8 @@ function sms_ensure($pdo) {
     catch (Throwable $e) { $pdo->exec("ALTER TABLE sms_log ADD COLUMN opId CHAR(36) NULL"); }
     try { $pdo->query("SELECT fieldSaleId FROM sms_log WHERE 1 = 0"); }   // satış SMS-i (sahə satışı; müqavilə hələ yoxdur)
     catch (Throwable $e) { $pdo->exec("ALTER TABLE sms_log ADD COLUMN fieldSaleId CHAR(36) NULL"); }
+    try { $pdo->query("SELECT collectorId FROM sms_log WHERE 1 = 0"); }   // SMS göndəriləndə təhsilatçı (sonradan dəyişmir; «SMS-lər» hesabatı)
+    catch (Throwable $e) { $pdo->exec("ALTER TABLE sms_log ADD COLUMN collectorId CHAR(36) NULL"); }
     try { $pdo->query("SELECT tSale FROM sms_bans WHERE 1 = 0"); }        // satış SMS-i qadağası
     catch (Throwable $e) { $pdo->exec("ALTER TABLE sms_bans ADD COLUMN tSale TINYINT NOT NULL DEFAULT 0"); }
     $done = true;
@@ -152,10 +154,10 @@ function sms_http_send($msisdn, $text) {
 // $audit = false — toplu göndərmədə: hər SMS ayrıca loga yazılmır, hissə üzrə bir xülasə (SMS_BULK, eyni opId)
 function sms_log_write($pdo, $ctx, $e, $audit = true) {
     $id = make_uuid();
-    $pdo->prepare("INSERT INTO sms_log (id, createdAt, nov, contractId, customerId, paymentId, msisdn, metn, parts, status, errorCode, errorText, providerId, userId, username, retryOf, opId, fieldSaleId)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")->execute([$id, gmdate('Y-m-d H:i:s'), $e['nov'], $e['contractId'] ?? null, $e['customerId'] ?? null, $e['paymentId'] ?? null,
+    $pdo->prepare("INSERT INTO sms_log (id, createdAt, nov, contractId, customerId, paymentId, msisdn, metn, parts, status, errorCode, errorText, providerId, userId, username, retryOf, opId, fieldSaleId, collectorId)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")->execute([$id, gmdate('Y-m-d H:i:s'), $e['nov'], $e['contractId'] ?? null, $e['customerId'] ?? null, $e['paymentId'] ?? null,
         $e['msisdn'] ?? null, $e['metn'] ?? null, (int) ($e['parts'] ?? 0), $e['status'], $e['errorCode'] ?? null, isset($e['errorText']) ? mb_substr($e['errorText'], 0, 250) : null,
-        $e['providerId'] ?? null, (string) ($ctx['id'] ?? ''), (string) ($ctx['username'] ?? ''), $e['retryOf'] ?? null, $e['opId'] ?? null, $e['fieldSaleId'] ?? null]);
+        $e['providerId'] ?? null, (string) ($ctx['id'] ?? ''), (string) ($ctx['username'] ?? ''), $e['retryOf'] ?? null, $e['opId'] ?? null, $e['fieldSaleId'] ?? null, ($e['collectorId'] ?? '') !== '' ? $e['collectorId'] : null]);
     if (!$audit) return $id;
     $lbl = ['sent' => 'göndərildi', 'failed' => 'göndərilmədi', 'skipped' => 'keçildi'][$e['status']];
     audit_event($pdo, 'SMS', 'SMS (' . SMS_TYPES[$e['nov']] . ') ' . $lbl . ($e['msisdn'] ?? '' ? ': ' . $e['msisdn'] : '') . (!empty($e['errorText']) ? ' — ' . $e['errorText'] : ''),
@@ -170,7 +172,7 @@ function sms_after_payment($pdo, $ctx, $pay) {
     $ex = sms_payment_status($pdo, $pid);
     if ($ex !== null) return $ex;   // bir ödənişə bir SMS
     $cv = sms_contract_vars($pdo, $pay['contractId'] ?? '');
-    $e = ['nov' => 'payment', 'contractId' => $pay['contractId'] ?? null, 'paymentId' => $pid, 'parts' => 0];
+    $e = ['nov' => 'payment', 'contractId' => $pay['contractId'] ?? null, 'paymentId' => $pid, 'parts' => 0, 'collectorId' => $pay['collectorId'] ?? null];   // ödənişi qəbul edən
     $skip = function ($why) use ($pdo, $ctx, &$e) { $e['status'] = 'skipped'; $e['errorText'] = $why; sms_log_write($pdo, $ctx, $e); return ['status' => 'skipped', 'text' => 'SMS göndərilmədi: ' . $why]; };
     if (!$cv) return $skip('Müqavilə tapılmadı');
     $e['customerId'] = $cv['row']['customerId'];

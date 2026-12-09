@@ -232,7 +232,9 @@ Bu fayl brauzerdən açılmır (`.htaccess`). Yeni ekran/hesabat/skript əlavə 
    (`viaMobile` + «Təhsilat (mobil)» → Dəyişiklik, adi ödəniş), ödəniş yazılıb commit olandan SONRA, provayder gözləməsi ≤ 5 san.; ödəniş
    həmişə qalır; cavabda `_sms` (göndərildi / göndərilmədi / keçildi + səbəb); eyni ödənişə ikinci SMS yoxdur (clientId təkrarında əvvəlki
    nəticə). Hər cəhd `sms_log`-a və dəyişiklik loguna (`SMS`); şablon/qadağa dəyişiklikləri — eyni tranzaksiyada log. **Hesabat «SMS-lər»**
-   (`report-sms`, Excel + log, əhatə — müqavilə; tarix xanaları dd.mm.yyyy — `dmyInputHtml`): göndərilməmiş SMS-i yenidən göndərmək — əlavə hüquq `sms-resend` (bir dəfə uğurla; qadağa
+   (`report-sms`, Excel + log, əhatə — müqavilə; tarix xanaları dd.mm.yyyy — `dmyInputHtml`): sütunlar «Təhsilatçı» — SMS göndəriləndə yadda saxlanan (`sms_log.collectorId`: ödəniş — qəbul edən, toplu — müqavilənin o
+   andakı təhsilatçısı; sonradan dəyişmir; köhnə SMS-lərdə hazırkı, «(hazırkı)» işarəsi) və «Satıcı», filtr «Təhsilatçı» (+ «Təyin olunmayıb»);
+   göndərilməmiş SMS-i yenidən göndərmək — əlavə hüquq `sms-resend` (bir dəfə uğurla; qadağa
    yenidən yoxlanır). Toplu göndərmə (Gecikmə / Reklam) — 2-ci mərhələ (`claude/PLAN-SMS.md`).
 43. **Toplu SMS (SMS 2-ci mərhələ)** (`sms-bulk-api.php`, `sms.php` → `sms_bulk_*`; ekran `sms-bulk`: Baxış — axtarış, Dəyişiklik — göndərmə;
    bağlı təhsilatçı istifadəçisinin girişi yoxdur). Şablon — aktiv «Gecikmə» və ya «Reklam». Axtarış müqavilə əhatəsindən keçir; filtrlər:
@@ -251,7 +253,8 @@ Bu fayl brauzerdən açılmır (`.htaccess`). Yeni ekran/hesabat/skript əlavə 
    keçir. Eyni istifadəçi həm təhsilatçıya, həm satıcıya bağlana bilər: onda girişdə `tehsilat.php` açılır (başlıqda «Satış» keçidi,
    `satis.php`-də «Təhsilat»), müqavilə əhatəsi TƏHSİLATÇI qaydasıdır (mobil təhsilat qaydaları dəyişmir), satışlar isə bağlı satıcının
    adına yazılır; sahə satışlarından bağlı satıcı yalnız öz satışlarını görür (`authz_field_sale_scope`). Sahələr: FİN (7 simvol), mobil nömrə (994 + mobil kod; `0XXXXXXXXX`
-   kimi saxlanır), satış > 0, xidmət/çatdırılma ≥ 0, vəsiqənin ÖN tərəfinin şəkli (JPEG/PNG ≤ 3 MB, brauzerdə ≤ 1600 px-ə kiçildilir) və
+   kimi saxlanır), satış > 0, xidmət/çatdırılma ≥ 0, vəsiqənin ÖN tərəfinin şəkli (JPEG/PNG ≤ 3 MB, brauzerdə ≤ 1600 px-ə kiçildilir), malın şəkli
+   (1–3, 1-ci məcburi; `field_sale_photos.kind` product1..3; təsdiq ekranında və ofis kartında görünür, kartda kliklə böyüyür) və
    konum (GPS) — MƏCBURİ; tarix — həmişə bu gün (Bakı); təsdiq ekranından sonra yazılır; `clientId` ilə təkrar yazılmır. FİN üzrə
    yoxlama (`op=lookup`) — bazadakı müştərinin adı, gecikmiş (qrafik) borcu, nömrə fərqi — YALNIZ xəbərdarlıq; bu, müqavilə əhatəsinə
    şüurlu istisnadır (dəqiq FİN ilə yalnız bu yığcam məlumat, siyahı/axtarış yoxdur). Yazı və log (`FIELD_SALE`, şəkilsiz) eyni

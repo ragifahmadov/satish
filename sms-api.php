@@ -219,7 +219,8 @@ if ($op === 'resend') {
     $dn = $pdo->prepare("SELECT 1 FROM sms_log WHERE retryOf = ? AND status = 'sent'"); $dn->execute([$l['id']]);
     if ($dn->fetchColumn()) fail(409, 'Bu SMS artıq yenidən göndərilib.');
     $e = ['nov' => $l['nov'], 'contractId' => $l['contractId'], 'customerId' => $l['customerId'], 'paymentId' => $l['paymentId'], 'msisdn' => $l['msisdn'],
-        'metn' => $l['metn'], 'parts' => (int) $l['parts'], 'retryOf' => $l['id'], 'fieldSaleId' => $l['fieldSaleId'] ?? null];
+        'metn' => $l['metn'], 'parts' => (int) $l['parts'], 'retryOf' => $l['id'], 'fieldSaleId' => $l['fieldSaleId'] ?? null,
+        'collectorId' => $l['collectorId'] ?? null];
     $c = $pdo->prepare("SELECT collectorId FROM payments WHERE id = ?"); $c->execute([(string) $l['paymentId']]);
     $why = sms_banned($pdo, $l['nov'], (string) $l['customerId'], (string) $c->fetchColumn());
     if ($why !== '') { $e['status'] = 'skipped'; $e['errorText'] = $why; $nid = sms_log_write($pdo, $ctx, $e); sa_out(['status' => 'skipped', 'text' => 'Göndərilmədi: ' . $why, 'id' => $nid]); }

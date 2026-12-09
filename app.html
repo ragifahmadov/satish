@@ -559,7 +559,7 @@ const SCREEN_DEPS={
   'report-discounts':['collectors','lookup_types','lookup_values'],
   'sms-templates':[],
   'sms-bans':['customers','collectors'],
-  'report-sms':['collectors'],
+  'report-sms':['collectors'],   // təhsilatçı filtri (adlar sətirdə serverdən gəlir)
   'field-sales-review':['salespeople'],
   'sms-bulk':['collectors','salespeople','curators','lookup_types','lookup_values'],   // təhsilatçı filtri, status; sətirlər report-api.php-dən
   'report-closing':['salespeople','collectors','lookup_types','lookup_values'],   // filtr siyahıları; sətirlər report-api.php-dən   // borc yerləri (filtr); sətirlər report-api.php-dən   // təhsilatçı siyahısı; sətirlər report-api.php-dən
@@ -4699,7 +4699,7 @@ async function smsBanDelete(id){
 const SM_PAGE_SIZE=50;
 let smFilters={};
 let smR={applied:null, rows:[], loading:false, err:'', req:0};
-function resetSmFilters(){ const t=bakuDateIso(); smFilters={from:t.slice(0,8)+'01', to:t, nov:'', status:''}; }
+function resetSmFilters(){ const t=bakuDateIso(); smFilters={from:t.slice(0,8)+'01', to:t, nov:'', status:'', tehsilatci:''}; }
 resetSmFilters();
 const SM_STATUS={sent:['Göndərildi','tag-green'], failed:['Göndərilmədi','tag-red'], skipped:['Keçildi','tag-gray']};
 const SM_COLUMNS=[
@@ -4712,7 +4712,8 @@ const SM_COLUMNS=[
   {th:'<th class="num">SMS</th>', xl:'SMS sayı', type:'int', width:8, td:r=>`<td class="num">${r.parts||''}</td>`, val:r=>r.parts},
   {th:'<th>Nəticə</th>', xl:'Nəticə', type:'text', width:14, td:r=>`<td><span class="tag ${(SM_STATUS[r.status]||['',''])[1]}">${(SM_STATUS[r.status]||[r.status])[0]}</span>${r.resent?'<div class="muted" style="font-size:11px;">yenidən göndərilib</div>':''}</td>`, val:r=>(SM_STATUS[r.status]||[r.status])[0]+(r.resent?' (yenidən göndərilib)':'')},
   {th:'<th>Səbəb</th>', xl:'Səbəb', type:'text', width:30, td:r=>`<td class="muted" style="font-size:12px;white-space:normal;">${esc(r.reason)}</td>`, val:r=>r.reason},
-  {th:'<th>Təhsilatçı</th>', xl:'Təhsilatçı (ödənişi qəbul edən)', type:'text', width:22, td:r=>`<td class="muted">${r.col?esc(collectorName(r.col)):'—'}</td>`, val:r=>r.col?collectorName(r.col):''},
+  {th:'<th>Təhsilatçı</th>', xl:'Təhsilatçı (SMS göndəriləndə)', type:'text', width:24, td:r=>`<td class="muted">${r.colName?esc(r.colName)+(r.colCurrent?' <span style="font-size:11px;" title="Köhnə SMS: göndəriləndəki təhsilatçı saxlanmayıb — müqavilənin hazırkı təhsilatçısı">(hazırkı)</span>':''):'—'}</td>`, val:r=>r.colName?r.colName+(r.colCurrent?' (hazırkı)':''):''},
+  {th:'<th>Satıcı</th>', xl:'Satıcı', type:'text', width:22, td:r=>`<td class="muted">${r.spName?esc(r.spName):'—'}</td>`, val:r=>r.spName||''},
   {th:'<th>İstifadəçi</th>', xl:'İstifadəçi', type:'text', width:14, td:r=>`<td class="muted">${esc(r.user)}</td>`, val:r=>r.user},
 ];
 function smFilterDescription(f){
@@ -4720,6 +4721,7 @@ function smFilterDescription(f){
   const out=[{l:'Tarix (dan)',v:fmtDate(f.from)},{l:'Tarix (dək)',v:fmtDate(f.to)}];
   if(f.nov) out.push({l:'Növ',v:SMS_TYPES[f.nov]});
   if(f.status) out.push({l:'Nəticə',v:SM_STATUS[f.status][0]});
+  if(f.tehsilatci) out.push({l:'Təhsilatçı',v:f.tehsilatci==='__none__'?'Təyin olunmayıb':collectorName(f.tehsilatci)});
   return out;
 }
 async function searchSms(){
@@ -4775,6 +4777,7 @@ function renderReportSms(){
         <div class="field"><label>Tarixədək</label>${dmyInputHtml('smfilter','to',f.to)}</div>
         <div class="field"><label>Növ</label><select data-smfilter="nov">${o('','Hamısı',f.nov)}${Object.entries(SMS_TYPES).map(([k,l])=>o(k,l,f.nov)).join('')}</select></div>
         <div class="field"><label>Nəticə</label><select data-smfilter="status">${o('','Hamısı',f.status)}${Object.entries(SM_STATUS).map(([k,v])=>o(k,v[0],f.status)).join('')}</select></div>
+        <div class="field"><label>Təhsilatçı</label><select data-smfilter="tehsilatci">${o('','Hamısı',f.tehsilatci)}${state.collectors.slice().sort((a,b)=>fullName(a).localeCompare(fullName(b),'az')).map(c=>o(c.id,fullName(c),f.tehsilatci)).join('')}${o('__none__','Təyin olunmayıb',f.tehsilatci)}</select></div>
       </div>
       ${reportFilterButtonsHtml('sms','sm-reset')}
     </div>
@@ -4889,7 +4892,10 @@ async function openFieldSale(id){
     <h2>Sahə satışı · <span class="tag ${FS_STATUS[r.status][1]}">${FS_STATUS[r.status][0]}</span></h2>
     <div style="display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:18px;align-items:start;" id="fs-card">
       <div>${j.photo?`<img id="fs-photo" src="${j.photo}" alt="Vəsiqənin ön tərəfi" style="width:100%;border-radius:10px;border:1px solid var(--border);">
-        <div class="muted" style="font-size:12px;margin-top:4px;">Vəsiqənin ön tərəfi · ${esc(j.photoSize)}</div>`:'<div class="banner">Şəkil yoxdur</div>'}</div>
+        <div class="muted" style="font-size:12px;margin-top:4px;">Vəsiqənin ön tərəfi · ${esc(j.photoSize)}</div>`:'<div class="banner">Şəkil yoxdur</div>'}
+        <div style="font-weight:600;font-size:13px;margin:12px 0 6px;">Malın şəkli${(j.products||[]).length?' ('+j.products.length+')':''}</div>
+        <div id="fs-products" style="display:flex;gap:8px;flex-wrap:wrap;">${(j.products||[]).length?j.products.map((x,i)=>`<img src="${x.src}" alt="Malın şəkli ${i+1}" title="${esc(x.size)} — böyütmək üçün klikləyin" data-action="fs-zoom" style="width:120px;height:120px;object-fit:cover;border-radius:8px;border:1px solid var(--border);cursor:zoom-in;">`).join('')
+          :'<span class="muted" style="font-size:12px;">Mal şəkli yoxdur</span>'}</div></div>
       <div>
         <table class="table-compact"><tbody>
           <tr><td class="muted">Vaxt</td><td>${esc(fmtDate(r.at.slice(0,10))+' '+r.at.slice(11))}</td></tr>
@@ -6101,6 +6107,12 @@ document.addEventListener('click', async (e)=>{
     return;
   }
   if(action==='fs-reset'){ resetFsFilters(); renderFieldSales(); return; }
+  if(action==='fs-zoom'){   // mal şəklini böyüt (kənara və ya şəklə klik — bağla)
+    const ov=document.createElement('div'); ov.id='fs-zoom';
+    ov.style.cssText='position:fixed;inset:0;z-index:1000;background:rgba(0,0,0,.82);display:flex;align-items:center;justify-content:center;cursor:zoom-out;padding:20px;';
+    ov.innerHTML=`<img src="${btn.getAttribute('src')}" alt="" style="max-width:100%;max-height:100%;border-radius:8px;">`;
+    ov.addEventListener('click',()=>ov.remove()); document.body.appendChild(ov); return;
+  }
   if(action==='fs-open'){ await withButtonLoading(btn, ()=>openFieldSale(btn.dataset.id)); return; }
   if(action==='fs-approve'){ await withButtonLoading(btn, ()=>fsDecide('approve')); return; }
   if(action==='fs-reject'){ await withButtonLoading(btn, ()=>fsDecide('reject')); return; }

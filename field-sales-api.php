@@ -41,11 +41,15 @@ if ($method === 'GET' && $op === 'get') {
     fs_review_need($pdo, $ctx, 1, 'kart');
     $r = fs_review_get($pdo, $ctx, (string) ($_GET['id'] ?? ''));
     if (!$r) fail(404, 'Satış tapılmadı və ya əhatənizdə deyil.');
-    $ph = $pdo->prepare("SELECT mime, data, width, height FROM field_sale_photos WHERE fieldSaleId = ? ORDER BY createdAt ASC LIMIT 1");
+    $ph = $pdo->prepare("SELECT kind, mime, data, width, height FROM field_sale_photos WHERE fieldSaleId = ? ORDER BY kind ASC");
     $ph->execute([$r['id']]);
-    $p = $ph->fetch();
+    $p = null; $products = [];
+    foreach ($ph->fetchAll() as $x) {
+        if ($x['kind'] === 'front') { if (!$p) $p = $x; }
+        elseif (strpos($x['kind'], 'product') === 0) $products[] = ['src' => 'data:' . $x['mime'] . ';base64,' . $x['data'], 'size' => $x['width'] . '×' . $x['height']];
+    }
     fr_out(['row' => fs_review_row($pdo, $r), 'look' => $r['status'] === 'new' ? fs_lookup($pdo, $r['fin'], $r['phone']) : null,
-        'photo' => $p ? 'data:' . $p['mime'] . ';base64,' . $p['data'] : null, 'photoSize' => $p ? $p['width'] . '×' . $p['height'] : '']);
+        'photo' => $p ? 'data:' . $p['mime'] . ';base64,' . $p['data'] : null, 'photoSize' => $p ? $p['width'] . '×' . $p['height'] : '', 'products' => $products]);
 }
 
 if ($method !== 'POST') fail(400, 'Naməlum əməliyyat');

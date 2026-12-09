@@ -613,7 +613,10 @@ if ($report === 'calls') {
    Filtrlər: months (1–24, defolt 2), satici, tehsilatci (boş | __none__ | id), problemsiz (1 | 0, defolt 1), diger ('' | none | nooverdue). */
 /* ---------- SMS-lər (sms_log; QAYDALAR 42) ----------
    Dövr — göndərmə vaxtı (Bakı günü), filtrlər: növ, nəticə. Əhatə: müqavilənin əhatəsi; satış SMS-i (müqavilə hələ yoxdur) — sahə satışının
-   əhatəsi (satıcı, authz_field_sale_scope). «Yenidən göndərildi» — uğurlu təkrar cəhd varsa. */
+   əhatəsi (satıcı, authz_field_sale_scope). «Yenidən göndərildi» — uğurlu təkrar cəhd varsa.
+   Təhsilatçı — SMS göndəriləndə yadda saxlanan (sms_log.collectorId, sonradan dəyişmir); köhnə SMS-lərdə: ödəniş SMS-i — ödənişi qəbul edən,
+   digərləri — müqavilənin hazırkı təhsilatçısı («hazırkı» işarəsi). Satıcı — satış SMS-ində sahə satışının, digərlərində müqavilənin satıcısı.
+   Filtr «tehsilatci»: '' | id | __none__ (bu qaydadakı təhsilatçıya görə). */
 if ($report === 'sms') {
     $from = report_date_param('from');
     $to = report_date_param('to');
@@ -633,19 +636,30 @@ if ($report === 'sms') {
     $w = ["l.createdAt >= :uf", "l.createdAt < :ut", "((c.id IS NOT NULL AND $cSql) OR (c.id IS NULL AND fs.id IS NOT NULL AND $fSql))"];
     if ($nov !== '') { $w[] = 'l.nov = :nov'; $params[':nov'] = $nov; }
     if ($stt !== '') { $w[] = 'l.status = :stt'; $params[':stt'] = $stt; }
-    $st = $pdo->prepare("SELECT l.*, c.nomre, cu.soyad, cu.ad, cu.ataAdi, p.collectorId, fs.fin AS fsFin,
+    $colExpr = "COALESCE(NULLIF(l.collectorId, ''), NULLIF(p.collectorId, ''), CASE WHEN l.paymentId IS NULL OR l.paymentId = '' THEN NULLIF(c.currentCollectorId, '') END)";
+    $teh = (string) ($_GET['tehsilatci'] ?? '');
+    if ($teh === '__none__') { $w[] = "$colExpr IS NULL"; }
+    elseif ($teh !== '') { if (!preg_match('/^[0-9a-fA-F-]{36}$/', $teh)) fail(400, 'Təhsilatçı düzgün deyil'); $w[] = "$colExpr = :fteh"; $params[':fteh'] = $teh; }
+    $st = $pdo->prepare("SELECT l.*, c.nomre, cu.soyad, cu.ad, cu.ataAdi, p.collectorId AS payCol, c.currentCollectorId AS curCol, fs.fin AS fsFin,
+            COALESCE(fs.salespersonId, c.salespersonId) AS spId,
             (SELECT COUNT(*) FROM sms_log r WHERE r.retryOf = l.id AND r.status = 'sent') AS resent
         FROM sms_log l LEFT JOIN contracts c ON c.id = l.contractId LEFT JOIN field_sales fs ON fs.id = l.fieldSaleId
             LEFT JOIN customers cu ON cu.id = l.customerId LEFT JOIN payments p ON p.id = l.paymentId
         WHERE " . implode(' AND ', $w) . " ORDER BY l.createdAt ASC");
     $st->execute($params);
     $rows = [];
+    $names = [];
+    $nm = function ($t, $id) use ($pdo, &$names) { $k = $t . ':' . $id; if (!isset($names[$k])) $names[$k] = audit_ref_label($pdo, $t, $id); return $names[$k]; };
     foreach ($st->fetchAll() as $r) {
+        $col = (string) ($r['collectorId'] ?? ''); $colCur = false;
+        if ($col === '') $col = (string) ($r['payCol'] ?? '');
+        if ($col === '' && (string) ($r['paymentId'] ?? '') === '' && (string) ($r['curCol'] ?? '') !== '') { $col = (string) $r['curCol']; $colCur = true; }
         $rows[] = ['id' => $r['id'], 'at' => (new DateTime($r['createdAt'], new DateTimeZone('UTC')))->setTimezone(new DateTimeZone('Asia/Baku'))->format('Y-m-d H:i'),
             'nov' => $r['nov'], 'contract' => (string) $r['contractId'], 'no' => (string) $r['nomre'],
             'customer' => trim(audit_full_name($r)) !== '' ? audit_full_name($r) : ((string) ($r['fsFin'] ?? '') !== '' ? 'FİN ' . $r['fsFin'] : ''), 'msisdn' => (string) ($r['msisdn'] ?? ''),
             'metn' => (string) ($r['metn'] ?? ''), 'parts' => (int) $r['parts'], 'status' => $r['status'], 'reason' => (string) ($r['errorText'] ?? ''),
-            'user' => (string) ($r['username'] ?? ''), 'col' => (string) ($r['collectorId'] ?? ''), 'retry' => $r['retryOf'] !== null && $r['retryOf'] !== '', 'resent' => (int) $r['resent'] > 0];
+            'user' => (string) ($r['username'] ?? ''), 'col' => $col, 'colName' => $col !== '' ? $nm('collectors', $col) : '', 'colCurrent' => $colCur,
+            'sp' => (string) ($r['spId'] ?? ''), 'spName' => (string) ($r['spId'] ?? '') !== '' ? $nm('salespeople', $r['spId']) : '', 'retry' => $r['retryOf'] !== null && $r['retryOf'] !== '', 'resent' => (int) $r['resent'] > 0];
     }
     header('Server-Timing: total;dur=' . round((microtime(true) - $t0) * 1000, 1));
     echo json_encode(['rows' => $rows, 'from' => $from, 'to' => $to], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);

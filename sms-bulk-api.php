@@ -68,7 +68,8 @@ foreach ($ids as $id) {
     if (isset($done[$id])) { $res[$id] = ['status' => 'dup', 'text' => 'Bu əməliyyatda artıq göndərilib']; $cnt['dup']++; continue; }
     $r = $cand[$id] ?? null;
     if (!$r) { $res[$id] = ['status' => 'skipped', 'text' => 'Tapılmadı və ya əhatənizdə deyil']; $cnt['skipped']++; continue; }
-    $e = ['nov' => $nov, 'contractId' => $r['contract'], 'customerId' => $r['customer'], 'msisdn' => $r['msisdn'] ?: null, 'metn' => $r['text'], 'parts' => 0, 'opId' => $opId];
+    $e = ['nov' => $nov, 'contractId' => $r['contract'], 'customerId' => $r['customer'], 'msisdn' => $r['msisdn'] ?: null, 'metn' => $r['text'], 'parts' => 0, 'opId' => $opId,
+        'collectorId' => $r['col'] ?: null];   // göndəriləndə müqavilənin hazırkı təhsilatçısı (sonradan dəyişmir)
     $why = $r['ban'] !== '' ? $r['ban'] : ($r['msisdn'] === '' ? 'Müştərinin «Əlaqə nömrəsi 1» mobil nömrə deyil və ya boşdur' : (($r['text'] === '' || $r['tooLong']) ? 'Mətn boşdur və ya çox uzundur' : ''));
     if ($why !== '') {
         $e['status'] = 'skipped'; $e['errorText'] = $why; sms_log_write($pdo, $ctx, $e, false);

@@ -296,3 +296,6 @@ Bu fayl brauzerdən açılmır (`.htaccess`). Yeni ekran/hesabat/skript əlavə 
    logundakı son DELETE yazısından (sahələr `changes[].o`) EYNİ ID ilə yenidən yaradılır (`createdAt` — ilk CREATE logu, yoxdursa indi);
    müqavilə, təyinat tarixçəsi, ödəniş, hesabat, istifadəçi bağlantıları ID ilə saxlandığı üçün öz-özünə bağlanır. Eyni ID varsa — bərpa
    yoxdur. Siyahıda hər qeyd üçün istinad sayları. Log `RESTORE` (bərpa ilə eyni tranzaksiyada, silinmə logunun nömrəsi ilə).
+49. **Zəng tarixçəsinin cədvəli** (Zənglər → «Zəng tarixçəsi», Hesabat «Zənglər» → «Detallı»): ekranda yığcam 7 sütun (`CL_HISTORY_SCREEN`:
+   vaxt + əməkdaş, № + müştəri, kimə, nəticə (əlaqə + danışıq), vəd, növbəti zəng, qeyd — 2 sətir, klik/üzərinə gəlmə ilə tam), sabit en yoxdur,
+   ≤ 1180 px-də kiçik şrift — kiçik monitorda yana sürüşmədən sığır. Excel dəyişmir (`CL_HISTORY_COLS`, bütün sütunlar ayrıca).

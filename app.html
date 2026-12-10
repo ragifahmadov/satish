@@ -150,6 +150,11 @@
   .modal-panel.wide{max-width:900px;}
   tr.clickable{cursor:pointer;}
   a.cl-link{color:inherit;font-weight:600;text-decoration:none;border-bottom:1px dashed var(--border);}
+  /* Zəng tarixçəsi (Zənglər → tarixçə, Hesabat: Zənglər → Detallı): kiçik monitorda yana sürüşmədən sığsın */
+  .cl-clamp{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;max-width:320px;cursor:pointer;}
+  .cl-clamp.open{display:block;-webkit-line-clamp:unset;}
+  table.cl-hist td{vertical-align:top;}
+  @media (max-width:1180px){ table.cl-hist td{font-size:11.5px;padding:5px 7px;} table.cl-hist thead th{padding:0 7px 6px;} table.cl-hist .tag{font-size:10.5px;padding:2px 6px;} .cl-clamp{max-width:200px;} }
   tr.clickable:hover td{background:rgba(184,134,63,.07);}
   .chips{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;}
   .chip{padding:6px 13px;border:1px solid var(--border);border-radius:20px;background:var(--bg-card);color:var(--text);font-size:12.5px;cursor:pointer;font-family:inherit;}
@@ -3723,9 +3728,18 @@ const CL_TAB_COLS={
   today:['why','no','st','cust','tel','qaliq','qrafik','gec','last','ved','vs','nz'],
   overdue:['no','st','cust','tel','col','cur','gec','qaliq','qrafik','lastPay','n','last','nz'],
 };
-const CL_HISTORY_COLS=['vaxt','no','cust','kime','nomre','el','dn','ved','vt','vs','vp','nz','qeyd','sq','sa','user'];
+const CL_HISTORY_COLS=['vaxt','no','cust','kime','nomre','el','dn','ved','vt','vs','vp','nz','qeyd','sq','sa','user'];   // Excel (hamısı ayrıca)
+// Ekranda zəng tarixçəsi yığcamdır (7 sütun): vaxt + əməkdaş, № + müştəri, əlaqə + danışıq nəticəsi bir xanada; qeyd 2 sətir (klik — tam)
+const CL_HISTORY_SCREEN=[
+  {th:'<th>Vaxt / əməkdaş</th>', td:c=>`<td style="white-space:nowrap;">${clVaxt(c.vaxt)}<div class="muted" style="font-size:11.5px;">${esc(c.user)}</div></td>`},
+  {th:'<th>№ / müştəri</th>', td:c=>`<td>${can('calls',1)?`<a href="#" class="cl-link" data-action="cl-open" data-id="${c.cid}">${esc(c.no)}</a>`:esc(c.no)}<div style="font-size:12px;">${esc(c.cust||'')}</div></td>`},
+  CL_CALL_COLS.kime,
+  {th:'<th>Nəticə</th>', td:c=>`<td style="white-space:nowrap;">${lkTagHtml(clVal(c.el))}${c.dn?`<div style="margin-top:3px;">${lkTagHtml(clVal(c.dn))}</div>`:''}</td>`},
+  CL_CALL_COLS.ved, CL_CALL_COLS.nz,
+  {th:'<th>Qeyd</th>', td:c=>`<td class="muted" style="font-size:12px;">${c.qeyd?`<div class="cl-clamp" data-action="cl-qeyd" title="${esc(c.qeyd)}">${esc(c.qeyd)}</div>`:''}</td>`},
+];
 function clColumns(tab){ return tab==='history'?CL_HISTORY_COLS.map(k=>CL_CALL_COLS[k]):CL_TAB_COLS[tab].map(k=>CL_COLS[k]); }
-function clScreenColumns(tab){ return clColumns(tab).filter(c=>c.th); }
+function clScreenColumns(tab){ return tab==='history'?CL_HISTORY_SCREEN:clColumns(tab).filter(c=>c.th); }
 function clResultRows(tab){ tab=tab||clTab; const s=clR[tab]; if(s.loading||s.err) return []; if(tab!=='today' && !s.applied) return []; return s.rows; }
 
 async function clFetch(qs){
@@ -3804,7 +3818,7 @@ function refreshCl(){
   const cols=clScreenColumns(clTab);
   const {pageRows, totalPages, total}=paginateArr(rows,'calls',CL_PAGE_SIZE);
   const empty=clTab==='today'?'Bu gün zəng ediləcək müqavilə yoxdur':(clTab==='overdue'?'Şərtə uyğun müqavilə yoxdur':'Seçilmiş dövrdə zəng yoxdur');
-  box.innerHTML=`<div class="card"><div class="table-scroll"><table class="table-compact" id="cl-table" style="min-width:${clTab==='today'?1250:1400}px;">
+  box.innerHTML=`<div class="card"><div class="table-scroll"><table class="table-compact${clTab==='history'?' cl-hist':''}" id="cl-table"${clTab==='history'?'':` style="min-width:${clTab==='today'?1250:1400}px;"`}>
     <thead><tr>${cols.map(c=>c.th).join('')}</tr></thead>
     <tbody>${pageRows.length?pageRows.map(r=>`<tr class="clickable" data-action="cl-open" data-id="${r.cid}">${cols.map(c=>c.td(r)).join('')}</tr>`).join('')
       :`<tr><td colspan="${cols.length}" class="empty" style="padding:40px;">${empty}</td></tr>`}</tbody></table></div>
@@ -4078,9 +4092,9 @@ function refreshRc(){
         : `<tr><td colspan="${RC_SUMMARY_COLUMNS.length}" class="empty" style="padding:40px;">Seçilmiş dövrdə zəng yoxdur</td></tr>`}</tbody></table></div></div>`;
     return;
   }
-  const cols=CL_HISTORY_COLS.map(k=>CL_CALL_COLS[k]).filter(c=>c.th);
+  const cols=CL_HISTORY_SCREEN;
   const {pageRows, totalPages, total}=paginateArr(rows,'report-calls',CL_PAGE_SIZE);
-  box.innerHTML=`<div class="card"><div class="table-scroll"><table class="table-compact" id="rc-table" style="min-width:1300px;">
+  box.innerHTML=`<div class="card"><div class="table-scroll"><table class="table-compact cl-hist" id="rc-table">
     <thead><tr>${cols.map(c=>c.th).join('')}</tr></thead><tbody>${pageRows.length?pageRows.map(c=>`<tr>${cols.map(col=>col.td(c)).join('')}</tr>`).join('')
       :`<tr><td colspan="${cols.length}" class="empty" style="padding:40px;">Seçilmiş dövrdə zəng yoxdur</td></tr>`}</tbody></table></div>
     <div id="pagination-report-calls" style="padding:0 14px 14px;">${paginationHtml('report-calls',totalPages,total)}</div></div>`;
@@ -6101,6 +6115,7 @@ document.addEventListener('click', async (e)=>{
     return;
   }
   if(action==='close-modal'){ closeModal(); return; }
+  if(action==='cl-qeyd'){ btn.classList.toggle('open'); return; }   // qeydin tam mətni (sətrin kartı açılmır)
   if(action==='cl-open'){ e.preventDefault(); const fr=document.getElementById('cl-find-results'); if(fr) fr.style.display='none'; openCallCard(btn.dataset.id); return; }
   if(action==='cl-tab'){ clTab=['overdue','history'].includes(btn.dataset.tab)?btn.dataset.tab:'today'; pageNum.calls=1; renderCalls(); return; }
   if(action==='cl-edit'){ clCard.editId=btn.dataset.id; renderCallCard(); return; }

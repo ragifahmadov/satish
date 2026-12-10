@@ -686,6 +686,9 @@ function renderDashboard(){
   const snap=per.closed?dashSnap:null;
   const kActive=snap?snap.active:open.length, kSales=snap?snap.sales:totalSales, kColl=snap?snap.collectedTotal:totalPaid+totalIlkin, kDebt=snap?snap.debt:totalDebt;
   if(snap) closedThisMonth=snap.closed;
+  // Dövrdə yeni müqavilələr: müqavilə tarixi hesabat dövrünə düşür (yarımçıq — sahə satışı, nömrəsiz/müddətsiz — sayılmır; bağlananlar da sayılır)
+  const newThisPeriod=state.contracts.filter(c=>!isIncomplete(c) && inDashPeriod(c.tarix||''));
+  const newSum=newThisPeriod.reduce((s,c)=>s+(Number(c.meblag)||0),0);
   const plist=(periodsData.periods||[]).slice().reverse();
   setContent(`
     <div class="topbar"><div><h1>İdarə paneli</h1><div class="sub">Ümumi vəziyyətə baxış · hesabat dövrü: <strong>${fmtDate(per.from)} – ${fmtDate(per.last)}</strong>${plist.length?` (${esc(per.label)}${per.closed?', bağlanıb':', cari'})`:''}</div></div>
@@ -697,6 +700,8 @@ function renderDashboard(){
       <div class="card kpi"><div class="lbl">Toplanmış məbləğ</div><div class="val">${fmtMoney(kColl)}</div></div>
       <div class="card kpi"><div class="lbl">Qalan ümumi borc</div><div class="val" style="color:var(--red)">${fmtMoney(kDebt)}</div></div>
       <div class="card kpi"><div class="lbl">Toplanan (${per.label})</div><div class="val" style="color:var(--green)">${fmtMoney(thisMonth)}</div></div>
+      <div class="card kpi" id="kpi-new-month"><div class="lbl">Yeni müqavilələr (${per.label})</div><div class="val">${newThisPeriod.length}</div>
+        <div class="muted" style="font-size:12px;margin-top:4px;">satış: ${fmtMoney(newSum)}</div></div>
       <div class="card kpi" id="kpi-closed-month"><div class="lbl">Bağlanan müqavilələr (${per.label})</div><div class="val">${closedThisMonth}</div></div>
       <div class="card kpi" id="kpi-returns"><div class="lbl">Geri qaytarmalar</div><div class="val" style="color:var(--red)">${fmtMoney(dashRet.total)}</div>
         <div class="muted" style="font-size:12px;margin-top:4px;">${dashRet.count} əməliyyat · ${per.label}: ${dashRet.monthCount} / ${fmtMoney(dashRet.monthTotal)}</div></div>

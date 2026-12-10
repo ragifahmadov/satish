@@ -299,3 +299,6 @@ Bu fayl brauzerdən açılmır (`.htaccess`). Yeni ekran/hesabat/skript əlavə 
 49. **Zəng tarixçəsinin cədvəli** (Zənglər → «Zəng tarixçəsi», Hesabat «Zənglər» → «Detallı»): ekranda yığcam 7 sütun (`CL_HISTORY_SCREEN`:
    vaxt + əməkdaş, № + müştəri, kimə, nəticə (əlaqə + danışıq), vəd, növbəti zəng, qeyd — 2 sətir, klik/üzərinə gəlmə ilə tam), sabit en yoxdur,
    ≤ 1180 px-də kiçik şrift — kiçik monitorda yana sürüşmədən sığır. Excel dəyişmir (`CL_HISTORY_COLS`, bütün sütunlar ayrıca).
+50. **İdarə paneli: «Yeni müqavilələr»** kartı — müqavilə tarixi hesabat dövrünə (`inDashPeriod`) düşən müqavilələrin sayı və satış məbləği
+   (yarımçıq müqavilələr sayılmır, sonradan bağlananlar sayılır; əhatə — brauzerdəki siyahı serverdən süzülüb gəlir). Bağlı ay seçiləndə də
+   müqavilə tarixinə görə hesablanır.

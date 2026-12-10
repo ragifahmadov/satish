@@ -292,3 +292,7 @@ Bu fayl brauzerdən açılmır (`.htaccess`). Yeni ekran/hesabat/skript əlavə 
    gizlədilmiş mətn + tam mətnin sha256-ı, provayder ID-si (sübut üçün). SMS gəlməsə — «OTP-siz» (səbəb MƏCBURİ), ofisdə «OTP-siz»
    nişanı və filtr. Logda `FIELD_SALE` → «OTP» (təsdiqləndi / OTP-siz + səbəb, göndərmə sayı, provayder ID, sha256). OTP SMS-ləri satış
    yazılanda `fieldSaleId` ilə bağlanır («SMS-lər» hesabatında satıcı əhatəsi); yenidən göndərilmir. Satış SMS-i (`sale`) artıq göndərilmir.
+48. **Silinmiş qeydin bərpası** (`restore-deleted.php`, yalnız admin; Administrasiya menyusu). Satıcı, təhsilatçı, kurator Dəyişiklik
+   logundakı son DELETE yazısından (sahələr `changes[].o`) EYNİ ID ilə yenidən yaradılır (`createdAt` — ilk CREATE logu, yoxdursa indi);
+   müqavilə, təyinat tarixçəsi, ödəniş, hesabat, istifadəçi bağlantıları ID ilə saxlandığı üçün öz-özünə bağlanır. Eyni ID varsa — bərpa
+   yoxdur. Siyahıda hər qeyd üçün istinad sayları. Log `RESTORE` (bərpa ilə eyni tranzaksiyada, silinmə logunun nömrəsi ilə).

@@ -253,6 +253,7 @@
         <a href="admin.php" class="navbtn navsub admin-only" style="text-decoration:none;"><span>İstifadəçilər</span></a>
         <a href="import-ledger.php" class="navbtn navsub admin-only" style="text-decoration:none;"><span>İdxal</span></a>
         <a href="court-status-fix.php" class="navbtn navsub admin-only" style="text-decoration:none;"><span>Məhkəmə statusu düzəlişi</span></a>
+        <a href="restore-deleted.php" class="navbtn navsub admin-only" id="nav-restore" style="text-decoration:none;"><span>Silinmiş qeydin bərpası</span></a>
         <!-- status-import.php, fix-qrafik.php, reset.php menyudan çıxarılıb (səhifələr qalır, yalnız admin, ünvanla) -->
       </div>
     </div>
@@ -5597,7 +5598,7 @@ const AUDIT_ACTIONS={
   USER_UNBLOCK:['Blokdan çıxarıldı','tag-green'], USER_PASSWORD:['Şifrə dəyişdi','tag-amber'], PASSWORD_FAILED:['Şifrə dəyişmə: səhv şifrə','tag-red'],
   USER_DELETE:['İstifadəçi silindi','tag-red'], EXPORT:['Excel export','tag-accent'],
   USER_PERMISSIONS:['Səlahiyyət dəyişdi','tag-amber'], ACCESS_DENIED:['İcazə verilmədi','tag-red'],
-  SMS:['SMS','tag-accent'], SMS_BULK:['Toplu SMS','tag-accent'], FIELD_SALE:['Sahə satışı','tag-green'], FIELD_SALE_APPROVE:['Sahə satışı təsdiqləndi','tag-green'], FIELD_SALE_REJECT:['Sahə satışı rədd edildi','tag-red'],
+  RESTORE:['Bərpa','tag-green'], SMS:['SMS','tag-accent'], SMS_BULK:['Toplu SMS','tag-accent'], FIELD_SALE:['Sahə satışı','tag-green'], FIELD_SALE_APPROVE:['Sahə satışı təsdiqləndi','tag-green'], FIELD_SALE_REJECT:['Sahə satışı rədd edildi','tag-red'],
   PERIOD_CREATE:['Hesabat ayı açıldı','tag-green'], PERIOD_CLOSE:['Ay bağlandı','tag-accent'], PERIOD_REOPEN:['Ay yenidən açıldı','tag-red'], PERIOD_RENAME:['Ayın adı dəyişdi','tag-amber'], PERIOD_RESNAP:['Ayın yekunu yenidən hesablandı','tag-amber'], PERIOD_WRITE:['Bağlanmış aya yazı','tag-amber'],
 };
 const AUDIT_ENTITIES={field_sales:'Sahə satışı',sms_templates:'SMS şablonu',sms_bans:'SMS qadağası',sms_log:'SMS',report_periods:'Hesabat ayı',contract_calls:'Zəng',company_debts:'Şirkət borcu',company_debt_ops:'Şirkət borcu əməliyyatı',lookup_types:'Köməkçi məlumat tipi',lookup_values:'Köməkçi məlumat dəyəri',contracts:'Müqavilə',payments:'Ödəniş',customers:'Müştəri',salespeople:'Satıcı',collectors:'Təhsilatçı',curators:'Kurator',users:'İstifadəçi',reports:'Hesabat'};

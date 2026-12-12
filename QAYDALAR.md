@@ -325,3 +325,7 @@ Bu fayl brauzerdən açılmır (`.htaccess`). Yeni ekran/hesabat/skript əlavə 
      (applied) filtrlərlə, tab və səhifə saxlanır, formada dəyişdirilmiş amma «Axtar» basılmamış filtrlər də yerində qalır (xəbərdarlıq ilə).
      Yeni hesabat bu imkanı istəsə — `RW_REPORTS`-a əlavə olunur. Pəncərə açıq ikən altdakı hesabatın `renderScreen()` ilə yenidən çəkilməsi buraxılır.
    • Yalnız brauzer dəyişikliyidir: məlumat mövcud API-lərdən (api.php, calls-api.php) — əhatə, hüquq və log serverdə əvvəlki kimi.
+53. **Cari ay planı → Detallı: kiçik monitor** (`MP_DETAIL_SCREEN_COLUMNS`, `table.mp-det`): ekran cədvəlinin sabit eni yoxdur, 7 sütun + düymələr:
+   № / status (+ «Məhkəmə» nişanı) · Müştəri / telefon / ünvan (ünvan 2 sətir, üstünə gələndə tam) · Təhsilatçı · Aylıq taksit / gecikən ay ·
+   Plan (altında «gecikmə X + dövr Y» və planın qeydi) · Yığılıb / son ödəniş · Qalıq · «Müqavilə»/«Ödənişlər» alt-alta. ≤ 1180 px — kiçik şrift.
+   1366 və 1280 px-də yana sürüşmədən sığır. Excel dəyişmir (`MP_DETAIL_COLUMNS` — bütün sütunlar ayrıca). Yeni geniş cədvəllərdə də eyni üsul.

@@ -155,6 +155,13 @@
   .cl-clamp.open{display:block;-webkit-line-clamp:unset;}
   table.cl-hist td{vertical-align:top;}
   @media (max-width:1180px){ table.cl-hist td{font-size:11.5px;padding:5px 7px;} table.cl-hist thead th{padding:0 7px 6px;} table.cl-hist .tag{font-size:10.5px;padding:2px 6px;} .cl-clamp{max-width:200px;} }
+  /* Cari ay planı → Detallı: kiçik monitorda yana sürüşmədən sığsın (QAYDALAR 53) */
+  table.mp-det td{vertical-align:top;}
+  table.mp-det .sub2{font-size:11.5px;color:var(--text-muted);margin-top:2px;white-space:nowrap;}
+  table.mp-det .mp-addr{font-size:11.5px;color:var(--text-muted);margin-top:2px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;max-width:260px;}
+  table.mp-det .mp-acts{display:flex;flex-direction:column;gap:4px;align-items:stretch;}
+  table.mp-det .mp-acts .btn{padding:3px 8px;font-size:11.5px;}
+  @media (max-width:1180px){ table.mp-det td{font-size:11.5px;padding:5px 7px;} table.mp-det thead th{padding:0 7px 6px;} table.mp-det .tag{font-size:10.5px;padding:2px 6px;} table.mp-det .sub2,table.mp-det .mp-addr{font-size:10.5px;} table.mp-det .mp-addr{max-width:180px;} }
   tr.clickable:hover td{background:rgba(184,134,63,.07);}
   .chips{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;}
   .chip{padding:6px 13px;border:1px solid var(--border);border-radius:20px;background:var(--bg-card);color:var(--text);font-size:12.5px;cursor:pointer;font-family:inherit;}
@@ -3768,7 +3775,16 @@ const MP_DETAIL_COLUMNS=[
   {th:'<th>Son<br>ödəniş</th>', xl:'Son ödəniş', type:'date', width:13, td:r=>`<td>${r.lastPay?fmtDate(r.lastPay):'—'}</td>`, val:r=>r.lastPay||null},
   {th:'<th>Məhkəmə</th>', xl:'Məhkəməlik', type:'text', width:11, td:r=>`<td>${r.court?'<span class="tag tag-red">Bəli</span>':''}</td>`, val:r=>r.court?'Bəli':''},
 ];
-const MP_DETAIL_SCREEN_COLUMNS=MP_DETAIL_COLUMNS.filter(c=>c.td);   // ekranda telefon müştəri xanasının içindədir
+// Ekran üçün yığcam elan (8 sütun, sabit en yoxdur — kiçik monitorda sığır); Excel əvvəlki kimi MP_DETAIL_COLUMNS-dan (bütün sütunlar ayrıca)
+const MP_DETAIL_SCREEN_COLUMNS=[
+  {th:'<th>№ / status</th>', td:r=>`<td style="white-space:nowrap;">${ctLinkHtml(r.id,r.nomre)}<div style="margin-top:3px;">${statusTagHtml(r.st)}${r.court?' <span class="tag tag-red" title="Məhkəmə qeydi var">Məhkəmə</span>':''}</div></td>`},
+  {th:'<th>Müştəri / telefon / ünvan</th>', td:r=>`<td>${esc(r.cust||'—')}${r.phone?`<div class="sub2">${esc(r.phone)}</div>`:''}${r.addr?`<div class="mp-addr" title="${esc(r.addr)}">${esc(r.addr)}</div>`:''}</td>`},
+  {th:'<th>Təhsilatçı</th>', td:r=>`<td class="muted">${esc(r.colName)}</td>`},
+  {th:'<th class="num">Aylıq taksit /<br>gecikən ay</th>', td:r=>`<td class="num">${fmtMoney(r.monthly)}${r.months?`<div class="sub2">${r.months} ay gecikmə</div>`:''}</td>`},
+  {th:'<th class="num">Plan</th>', td:r=>`<td class="num"><strong>${fmtMoney(r.plan)}</strong>${r.plan>0.009?`<div class="sub2" title="Keçmiş gecikmə + dövrün taksiti">gecikmə ${fmtMoney(r.arrears)} + dövr ${fmtMoney(r.cur)}</div>`:''}${r.why?`<div class="sub2 mp-why" style="font-family:inherit;">${esc(r.why)}</div>`:''}</td>`},
+  {th:'<th class="num">Yığılıb /<br>son ödəniş</th>', td:r=>`<td class="num">${fmtMoney(r.coll)}<div class="sub2">${r.lastPay?fmtDate(r.lastPay):'—'}</div></td>`},
+  {th:'<th class="num">Qalıq</th>', td:r=>`<td class="num"${r.rest>0.009?' style="color:var(--red);"':''}>${fmtMoney(r.rest)}</td>`},
+];
 function mpFilterDescription(f){
   f=f||mpR.applied||mpFilters;
   const out=[{l:'Dövr',v:mpR.period?planPeriodText(mpR.period):mpMonthLabel(mpR.month||undefined)}];
@@ -3820,9 +3836,9 @@ function refreshMp(){
   const acts=csHasActions(), ncol=MP_DETAIL_SCREEN_COLUMNS.length+(acts?1:0);
   const {pageRows, totalPages, total}=paginateArr(rows,'report-monthly-plan',MP_PAGE_SIZE);
   const body=pageRows.length
-    ? pageRows.map(r=>`<tr>${MP_DETAIL_SCREEN_COLUMNS.map(c=>c.td(r)).join('')}${acts?`<td style="white-space:nowrap;">${dsActionsHtml(r)}</td>`:''}</tr>`).join('')
+    ? pageRows.map(r=>`<tr>${MP_DETAIL_SCREEN_COLUMNS.map(c=>c.td(r)).join('')}${acts?`<td><div class="mp-acts">${dsActionsHtml(r)}</div></td>`:''}</tr>`).join('')
     : `<tr><td colspan="${ncol}" class="empty" style="padding:40px;">Bu ay üçün plan yoxdur</td></tr>`;
-  box.innerHTML=`<div class="card"><div class="table-scroll"><table class="table-compact" id="mp-table" style="min-width:1500px;">
+  box.innerHTML=`<div class="card"><div class="table-scroll"><table class="table-compact mp-det" id="mp-table">
     <thead><tr>${MP_DETAIL_SCREEN_COLUMNS.map(c=>c.th).join('')}${acts?'<th></th>':''}</tr></thead><tbody>${body}</tbody></table></div>
     <div id="pagination-report-monthly-plan" style="padding:0 14px 14px;">${paginationHtml('report-monthly-plan',totalPages,total)}</div></div>`;
 }

@@ -302,3 +302,9 @@ Bu fayl brauzerdən açılmır (`.htaccess`). Yeni ekran/hesabat/skript əlavə 
 50. **İdarə paneli: «Yeni müqavilələr»** kartı — müqavilə tarixi hesabat dövrünə (`inDashPeriod`) düşən müqavilələrin sayı və satış məbləği
    (yarımçıq müqavilələr sayılmır, sonradan bağlananlar sayılır; əhatə — brauzerdəki siyahı serverdən süzülüb gəlir). Bağlı ay seçiləndə də
    müqavilə tarixinə görə hesablanır.
+51. **Cari ay təhsilat planı: «Sətirlər»** (`report-api.php?report=monthly-plan`, `planOnly`): '' — **Bütün açıq müqavilələr** (defolt):
+   seçilmiş təhsilatçının (əhatə daxilində) bütün açıq müqavilələri, planı 0 və dövrdə ödənişi olmasa da; Bağlı müqavilə yalnız dövrdə
+   planı və ya ödənişi varsa görünür; 'pp' — planı və ya dövrdə ödənişi olanlar (köhnə defolt); '1' — yalnız planı olanlar; başqa dəyər 400.
+   Planı 0 olan sətirdə səbəb (`why`, server hesablayır): «Borc yoxdur» / «Qrafik yoxdur» / «Ödəniş vaxtı çatmayıb» / «Endirim edilib» /
+   «Qabaqcadan ödənib» — ekranda Plan xanasında, Excel-də ayrıca «Planın qeydi» sütunu. Cəmlər dəyişmir (planı 0), say artır.
+   «Təhsilatçılar üzrə» tabının «Müqavilə sayı» eyni qaydadır (planı, dövrdə ödənişi olan və ya açıq). Yarımçıq və dövrdən əvvəl bağlanmış — yoxdur.

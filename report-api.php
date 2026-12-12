@@ -457,7 +457,9 @@ function mp_contract_plans($pdo, $ctx, $teh, $from, $to) {
         $monthly = $m > 0 ? max(0, ($net - $ilkin) / $m) : 0;
         $before = (float) $r['paidBefore'];
         $debtStart = $net - $ilkin - $before;
-        $plan = max(0, min($monthly * schedule_due_count($r['tarix'], $m, $dueTo) - $before, $debtStart));
+        $dueCnt = schedule_due_count($r['tarix'], $m, $dueTo);
+        $plan = max(0, min($monthly * $dueCnt - $before, $debtStart));
+        $planRaw = $plan;
         $arrears = max(0, min($monthly * schedule_due_count($r['tarix'], $m, $prevEnd) - $before, $plan));
         // dövrün endirimi pul deyil («yığılıb»a düşmür), amma yığılmalı məbləği azaldır: əvvəl gecikmədən, sonra cari hissədən
         $disc = max(0, (float) $r['discMonth']);
@@ -466,6 +468,17 @@ function mp_contract_plans($pdo, $ctx, $teh, $from, $to) {
         $r['_plan'] = round($plan, 2);
         $r['_arrears'] = round($arrears, 2);
         $r['_coll'] = round(max(0, (float) $r['paidMonth']), 2);
+        // planı 0 olanda səbəb (hesabatda nişan): borc yoxdur / qrafik yoxdur / ödəniş vaxtı çatmayıb / endirim / qabaqcadan ödənib
+        $why = '';
+        if ($plan < 0.01) {
+            if ($debtStart - $disc <= 0.01) $why = 'Borc yoxdur';
+            elseif ($m <= 0) $why = 'Qrafik yoxdur';
+            elseif ($dueCnt <= 0) $why = 'Ödəniş vaxtı çatmayıb';
+            elseif ($planRaw >= 0.01) $why = 'Endirim edilib';
+            else $why = 'Qabaqcadan ödənib';
+        }
+        $r['_why'] = $why;
+        $r['_open'] = ($bid === '' || (string) ($r['statusId'] ?? '') !== $bid);
         $out[] = $r;
     }
     return $out;
@@ -477,7 +490,10 @@ if ($report === 'monthly-plan') {
     if ($teh !== '' && $teh !== '__none__' && !preg_match('/^[0-9a-fA-F-]{36}$/', $teh)) { fail(400, 'Seçim düzgün deyil (tehsilatci)'); }
     $court = $g('mehkeme');            // '' — hamısı, '1' — yalnız məhkəməlik, '0' — məhkəməlik xaric
     if (!in_array($court, ['', '0', '1'], true)) { fail(400, 'Seçim düzgün deyil (mehkeme)'); }
-    $planOnly = ($g('planOnly') === '1');
+    // Sətirlər: '' — bütün açıq müqavilələr (defolt; planı 0 və ödənişi olmayan Bağlı müqavilə çıxır), 'pp' — planı və ya dövrdə ödənişi olanlar,
+    // '1' — yalnız planı olanlar
+    $rowsMode = $g('planOnly');
+    if (!in_array($rowsMode, ['', 'pp', '1'], true)) { fail(400, 'Seçim düzgün deyil (planOnly)'); }
     $today = baku_today();
     $per = mp_period($pdo);
 
@@ -488,7 +504,10 @@ if ($report === 'monthly-plan') {
         if ($court === '1' && !$isCourt) continue;
         if ($court === '0' && $isCourt) continue;
         $monthly = $r['_monthly']; $plan = $r['_plan']; $arrears = $r['_arrears']; $coll = $r['_coll'];
-        if ($plan < 0.01 && ($planOnly || $coll < 0.01)) continue;
+        if ($plan < 0.01) {
+            if ($rowsMode === '1') continue;
+            if ($coll < 0.01 && ($rowsMode === 'pp' || !$r['_open'])) continue;
+        }
         $covered = min($coll, $plan);
         $rows[] = [
             'id' => $r['id'], 'nomre' => (string) $r['nomre'], 'tarix' => (string) ($r['tarix'] ?? ''),
@@ -501,6 +520,7 @@ if ($report === 'monthly-plan') {
             'arrears' => $arrears, 'cur' => round($plan - $arrears, 2), 'plan' => $plan,
             'coll' => $coll, 'covered' => round($covered, 2), 'rest' => round($plan - $covered, 2),
             'lastPay' => (string) ($r['lastPay'] ?? ''), 'court' => $isCourt, 'st' => (string) ($r['statusId'] ?? ''),
+            'why' => (string) $r['_why'],
         ];
     }
     header('Server-Timing: total;dur=' . round((microtime(true) - $t0) * 1000, 1));
@@ -523,7 +543,8 @@ if ($report === 'collector-plan') {
         return $col;
     };
     foreach (mp_contract_plans($pdo, $ctx, '', $per['from'], $per['to']) as $r) {
-        if ($r['_plan'] < 0.01) continue;
+        // say — Cari ay planının defolt «Sətirlər» qaydası: planı, dövrdə ödənişi olan və ya açıq müqavilələr (cəmlərə planı 0 olan təsir etmir)
+        if ($r['_plan'] < 0.01 && $r['_coll'] < 0.01 && !$r['_open']) continue;
         $k = $get((string) ($r['currentCollectorId'] ?? ''));
         $by[$k]['arrears'] += $r['_arrears'];
         $by[$k]['cur'] += $r['_plan'] - $r['_arrears'];

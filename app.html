@@ -3562,7 +3562,8 @@ const MP_DETAIL_COLUMNS=[
   {th:'<th class="num">Gecikən<br>ay</th>', xl:'Gecikən ay', type:'int', width:10, td:r=>`<td class="num">${r.months||''}</td>`, val:r=>r.months},
   {th:'<th class="num">Keçmiş<br>gecikmə</th>', xl:'Keçmiş gecikmə', type:'money', width:15, td:r=>`<td class="num">${fmtMoney(r.arrears)}</td>`, val:r=>r.arrears},
   {th:'<th class="num">Dövrün<br>taksiti</th>', xl:'Dövrün taksiti', type:'money', width:15, td:r=>`<td class="num">${fmtMoney(r.cur)}</td>`, val:r=>r.cur},
-  {th:'<th class="num">Plan</th>', xl:'Plan', type:'money', width:15, td:r=>`<td class="num"><strong>${fmtMoney(r.plan)}</strong></td>`, val:r=>r.plan},
+  {th:'<th class="num">Plan</th>', xl:'Plan', type:'money', width:15, td:r=>`<td class="num"><strong>${fmtMoney(r.plan)}</strong>${r.why?`<div class="muted mp-why" style="font-size:11px;white-space:nowrap;font-family:inherit;">${esc(r.why)}</div>`:''}</td>`, val:r=>r.plan},
+  {th:'<th>Planın qeydi</th>', xl:'Planın qeydi', type:'text', width:22, td:null, val:r=>r.why||''},   // ekranda Plan xanasının içindədir
   {th:'<th class="num">Yığılıb</th>', xl:'Yığılıb', type:'money', width:15, td:r=>`<td class="num">${fmtMoney(r.coll)}</td>`, val:r=>r.coll},
   {th:'<th class="num">Qalıq</th>', xl:'Qalıq', type:'money', width:15, td:r=>`<td class="num"${r.rest>0.009?' style="color:var(--red);"':''}>${fmtMoney(r.rest)}</td>`, val:r=>r.rest},
   {th:'<th>Son<br>ödəniş</th>', xl:'Son ödəniş', type:'date', width:13, td:r=>`<td>${r.lastPay?fmtDate(r.lastPay):'—'}</td>`, val:r=>r.lastPay||null},
@@ -3574,7 +3575,7 @@ function mpFilterDescription(f){
   const out=[{l:'Dövr',v:mpR.period?planPeriodText(mpR.period):mpMonthLabel(mpR.month||undefined)}];
   out.push({l:'Təhsilatçı',v:f.tehsilatci?collCollectorName(f.tehsilatci==='__none__'?'':f.tehsilatci):'Bütün təhsilatçılar'});
   out.push({l:'Məhkəməlik',v:f.mehkeme==='1'?'Yalnız məhkəməlik':(f.mehkeme==='0'?'Məhkəməlik xaric':'Daxildir')});
-  out.push({l:'Sətirlər',v:f.planOnly==='1'?'Yalnız planı olanlar':'Planı və ya dövrdə ödənişi olanlar'});
+  out.push({l:'Sətirlər',v:f.planOnly==='1'?'Yalnız planı olanlar':(f.planOnly==='pp'?'Planı və ya dövrdə ödənişi olanlar':'Bütün açıq müqavilələr')});
   return out;
 }
 async function searchMonthlyPlan(){
@@ -3646,7 +3647,7 @@ function renderReportMonthlyPlan(){
         ${planPeriodFieldsHtml('mpfilter', f)}
         <div class="field"><label>Təhsilatçı</label><select data-mpfilter="tehsilatci">${colOpts}</select></div>
         <div class="field"><label>Məhkəməlik</label><select data-mpfilter="mehkeme">${o('','Daxildir',f.mehkeme)}${o('1','Yalnız məhkəməlik',f.mehkeme)}${o('0','Məhkəməlik xaric',f.mehkeme)}</select></div>
-        <div class="field"><label>Sətirlər</label><select data-mpfilter="planOnly">${o('','Plan və ya ödəniş',f.planOnly)}${o('1','Yalnız planı olanlar',f.planOnly)}</select></div>
+        <div class="field"><label>Sətirlər</label><select data-mpfilter="planOnly">${o('','Bütün açıq müqavilələr',f.planOnly)}${o('pp','Plan və ya ödəniş',f.planOnly)}${o('1','Yalnız planı olanlar',f.planOnly)}</select></div>
       </div>
       ${reportFilterButtonsHtml('monthly-plan','mp-reset')}
     </div>

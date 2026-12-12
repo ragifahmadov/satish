@@ -3747,6 +3747,9 @@ const MP_SUMMARY_COLUMNS=[
   {th:'<th class="num">Qalıq</th>', xl:'Qalıq', type:'money', width:16, td:r=>`<td class="num"${r.rest>0.009?' style="color:var(--red);"':''}>${fmtMoney(r.rest)}</td>`, val:r=>r.rest},
   {th:'<th class="num">İcra %</th>', xl:'İcra %', type:'money', width:10, td:r=>mpPctTd(r.pct), val:r=>r.pct},
 ];
+// «Yalnız ödəniş edilənlər» (planOnly='pay'): ödəniş etməyənlərin planı cəmdən düşür — İcra % yanıltıcı olardı, göstərilmir (ekran + Excel)
+function mpNoPct(){ return !!(mpR.applied && mpR.applied.planOnly==='pay'); }
+function mpSummaryColumns(){ return mpNoPct()?MP_SUMMARY_COLUMNS.filter(c=>c.xl!=='İcra %'):MP_SUMMARY_COLUMNS; }
 const MP_DETAIL_COLUMNS=[
   {th:'<th>Müqavilə №</th>', xl:'Müqavilə №', type:'text', width:14, td:r=>`<td>${ctLinkHtml(r.id,r.nomre)}</td>`, val:r=>r.nomre},
   {th:'<th>Status</th>', xl:'Status', type:'text', width:13, td:r=>`<td>${statusTagHtml(r.st)}</td>`, val:r=>statusName(r.st)},
@@ -3771,7 +3774,7 @@ function mpFilterDescription(f){
   const out=[{l:'Dövr',v:mpR.period?planPeriodText(mpR.period):mpMonthLabel(mpR.month||undefined)}];
   out.push({l:'Təhsilatçı',v:f.tehsilatci?collCollectorName(f.tehsilatci==='__none__'?'':f.tehsilatci):'Bütün təhsilatçılar'});
   out.push({l:'Məhkəməlik',v:f.mehkeme==='1'?'Yalnız məhkəməlik':(f.mehkeme==='0'?'Məhkəməlik xaric':'Daxildir')});
-  out.push({l:'Sətirlər',v:f.planOnly==='1'?'Yalnız planı olanlar':(f.planOnly==='pp'?'Planı və ya dövrdə ödənişi olanlar':'Bütün açıq müqavilələr')});
+  out.push({l:'Sətirlər',v:f.planOnly==='1'?'Yalnız planı olanlar':(f.planOnly==='pp'?'Planı və ya dövrdə ödənişi olanlar':(f.planOnly==='pay'?'Yalnız dövrdə ödəniş edilənlər (İcra % göstərilmir)':'Bütün açıq müqavilələr'))});
   return out;
 }
 async function searchMonthlyPlan(){
@@ -3803,15 +3806,15 @@ function refreshMp(){
   if(!mpR.applied){ sumEl.innerHTML=''; box.innerHTML=`<div class="card muted" style="padding:40px;text-align:center;">${REPORT_PROMPT}</div>`; return; }
   if(mpR.loading){ sumEl.innerHTML=''; box.innerHTML=`<div class="card muted" style="padding:40px;text-align:center;">Hesablanır…</div>`; return; }
   const t=mpTotals(rows);
-  sumEl.innerHTML=`<span id="mp-period">${esc(mpR.period?planPeriodText(mpR.period):mpMonthLabel(mpR.month))}</span> &nbsp;·&nbsp; <strong>${t.cnt}</strong> müqavilə &nbsp;·&nbsp; Plan: <strong>${fmtMoney(t.plan)}</strong> (keçmiş gecikmə ${fmtMoney(t.arrears)} + dövrün taksiti ${fmtMoney(t.cur)}) &nbsp;·&nbsp; Yığılıb: <strong>${fmtMoney(t.coll)}</strong> &nbsp;·&nbsp; Qalıq: <strong>${fmtMoney(t.rest)}</strong> &nbsp;·&nbsp; İcra: <strong>${t.pct==null?'—':String(t.pct).replace('.',',')+'%'}</strong>`;
+  sumEl.innerHTML=`<span id="mp-period">${esc(mpR.period?planPeriodText(mpR.period):mpMonthLabel(mpR.month))}</span> &nbsp;·&nbsp; <strong>${t.cnt}</strong> müqavilə &nbsp;·&nbsp; Plan: <strong>${fmtMoney(t.plan)}</strong> (keçmiş gecikmə ${fmtMoney(t.arrears)} + dövrün taksiti ${fmtMoney(t.cur)}) &nbsp;·&nbsp; Yığılıb: <strong>${fmtMoney(t.coll)}</strong> &nbsp;·&nbsp; Qalıq: <strong>${fmtMoney(t.rest)}</strong>${mpNoPct()?' &nbsp;·&nbsp; <span class="muted">yalnız ödəniş edilənlər — İcra % göstərilmir</span>':` &nbsp;·&nbsp; İcra: <strong>${t.pct==null?'—':String(t.pct).replace('.',',')+'%'}</strong>`}`;
   if(mpR.tab==='summary'){
-    const sum=mpSummaryRows(rows);
+    const sum=mpSummaryRows(rows), SC=mpSummaryColumns();
     const body=sum.length
-      ? sum.map(g=>`<tr>${MP_SUMMARY_COLUMNS.map(c=>c.td(g)).join('')}</tr>`).join('')
-        +`<tr class="total-row"><td>Cəmi</td><td class="num">${t.cnt}</td><td class="num">${fmtMoney(t.arrears)}</td><td class="num">${fmtMoney(t.cur)}</td><td class="num">${fmtMoney(t.plan)}</td><td class="num">${fmtMoney(t.coll)}</td><td class="num">${fmtMoney(t.rest)}</td>${mpPctTd(t.pct)}</tr>`
-      : `<tr><td colspan="${MP_SUMMARY_COLUMNS.length}" class="empty" style="padding:40px;">Bu ay üçün plan yoxdur</td></tr>`;
+      ? sum.map(g=>`<tr>${SC.map(c=>c.td(g)).join('')}</tr>`).join('')
+        +`<tr class="total-row"><td>Cəmi</td><td class="num">${t.cnt}</td><td class="num">${fmtMoney(t.arrears)}</td><td class="num">${fmtMoney(t.cur)}</td><td class="num">${fmtMoney(t.plan)}</td><td class="num">${fmtMoney(t.coll)}</td><td class="num">${fmtMoney(t.rest)}</td>${mpNoPct()?'':mpPctTd(t.pct)}</tr>`
+      : `<tr><td colspan="${SC.length}" class="empty" style="padding:40px;">Bu ay üçün plan yoxdur</td></tr>`;
     box.innerHTML=`<div class="card"><div class="table-scroll"><table class="table-compact" id="mp-table">
-      <thead><tr>${MP_SUMMARY_COLUMNS.map(c=>c.th).join('')}</tr></thead><tbody>${body}</tbody></table></div></div>`;
+      <thead><tr>${SC.map(c=>c.th).join('')}</tr></thead><tbody>${body}</tbody></table></div></div>`;
     return;
   }
   const acts=csHasActions(), ncol=MP_DETAIL_SCREEN_COLUMNS.length+(acts?1:0);
@@ -3843,7 +3846,7 @@ function renderReportMonthlyPlan(){
         ${planPeriodFieldsHtml('mpfilter', f)}
         <div class="field"><label>Təhsilatçı</label><select data-mpfilter="tehsilatci">${colOpts}</select></div>
         <div class="field"><label>Məhkəməlik</label><select data-mpfilter="mehkeme">${o('','Daxildir',f.mehkeme)}${o('1','Yalnız məhkəməlik',f.mehkeme)}${o('0','Məhkəməlik xaric',f.mehkeme)}</select></div>
-        <div class="field"><label>Sətirlər</label><select data-mpfilter="planOnly">${o('','Bütün açıq müqavilələr',f.planOnly)}${o('pp','Plan və ya ödəniş',f.planOnly)}${o('1','Yalnız planı olanlar',f.planOnly)}</select></div>
+        <div class="field"><label>Sətirlər</label><select data-mpfilter="planOnly">${o('','Bütün açıq müqavilələr',f.planOnly)}${o('pp','Plan və ya ödəniş',f.planOnly)}${o('pay','Yalnız ödəniş edilənlər',f.planOnly)}${o('1','Yalnız planı olanlar',f.planOnly)}</select></div>
       </div>
       ${reportFilterButtonsHtml('monthly-plan','mp-reset')}
     </div>
@@ -5717,12 +5720,12 @@ const REPORT_EXPORTS={
     title:'Cari ay təhsilat planı', file:'Cari_ay_tehsilat_plani',
     rows:()=>mpResultRows(),
     filters:()=>mpFilterDescription(),
-    totals:(rows)=>{ const t=mpTotals(rows); return [['Keçmiş gecikmə',t.arrears],['Dövrün taksiti',t.cur],['Plan',t.plan],['Yığılıb',t.coll],['Qalıq',t.rest],['İcra %',t.pct==null?0:t.pct]]; },
+    totals:(rows)=>{ const t=mpTotals(rows); return [['Keçmiş gecikmə',t.arrears],['Dövrün taksiti',t.cur],['Plan',t.plan],['Yığılıb',t.coll],['Qalıq',t.rest]].concat(mpNoPct()?[]:[['İcra %',t.pct==null?0:t.pct]]); },
     sheets:(rows)=>{
       const sum=mpSummaryRows(rows), t=mpTotals(rows);
       return [
-        {name:'Ümumiləşdirilmiş', columns:MP_SUMMARY_COLUMNS, rows:sum, filter:false,
-          extraRows:[[{v:'Cəmi',s:5},{v:t.cnt,t:'int'},{v:t.arrears,t:'money'},{v:t.cur,t:'money'},{v:t.plan,t:'money'},{v:t.coll,t:'money'},{v:t.rest,t:'money'},{v:t.pct,t:'money'}]]},
+        {name:'Ümumiləşdirilmiş', columns:mpSummaryColumns(), rows:sum, filter:false,
+          extraRows:[[{v:'Cəmi',s:5},{v:t.cnt,t:'int'},{v:t.arrears,t:'money'},{v:t.cur,t:'money'},{v:t.plan,t:'money'},{v:t.coll,t:'money'},{v:t.rest,t:'money'}].concat(mpNoPct()?[]:[{v:t.pct,t:'money'}])]},
         {name:'Detallı', columns:MP_DETAIL_COLUMNS, rows},
       ];
     },

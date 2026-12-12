@@ -493,7 +493,7 @@ if ($report === 'monthly-plan') {
     // Sətirlər: '' — bütün açıq müqavilələr (defolt; planı 0 və ödənişi olmayan Bağlı müqavilə çıxır), 'pp' — planı və ya dövrdə ödənişi olanlar,
     // '1' — yalnız planı olanlar
     $rowsMode = $g('planOnly');
-    if (!in_array($rowsMode, ['', 'pp', '1'], true)) { fail(400, 'Seçim düzgün deyil (planOnly)'); }
+    if (!in_array($rowsMode, ['', 'pp', '1', 'pay'], true)) { fail(400, 'Seçim düzgün deyil (planOnly)'); }   // 'pay' — yalnız dövrdə ödəniş edilənlər (QAYDALAR 51)
     $today = baku_today();
     $per = mp_period($pdo);
 
@@ -504,6 +504,7 @@ if ($report === 'monthly-plan') {
         if ($court === '1' && !$isCourt) continue;
         if ($court === '0' && $isCourt) continue;
         $monthly = $r['_monthly']; $plan = $r['_plan']; $arrears = $r['_arrears']; $coll = $r['_coll'];
+        if ($rowsMode === 'pay' && $coll < 0.01) continue;   // yalnız dövrdə ödəniş edilənlər (yığılıb > 0; endirim/geri qaytarma sayılmır)
         if ($plan < 0.01) {
             if ($rowsMode === '1') continue;
             if ($coll < 0.01 && ($rowsMode === 'pp' || !$r['_open'])) continue;

@@ -213,6 +213,22 @@
   .backdrop{position:fixed;inset:0;background:rgba(20,16,10,.5);}
   .modal-panel{position:relative;background:var(--bg-card);border-radius:12px;max-width:560px;width:100%;padding:26px 26px 22px;box-shadow:0 20px 60px rgba(0,0,0,.3);}
   .modal-panel h2{margin:0 0 18px;font-size:17px;}
+  /* Hesabatın üstündə böyük pəncərə (müqavilə kartı / Ödənişlər ekranı) — modal-root ondan yuxarıdadır */
+  #rw-root{position:fixed;inset:0;display:none;z-index:90;}
+  #rw-root.open{display:block;}
+  #rw-root .rw-win{position:absolute;inset:18px 24px;background:var(--bg-page);border-radius:12px;box-shadow:0 20px 60px rgba(0,0,0,.35);display:flex;flex-direction:column;overflow:hidden;}
+  #rw-root .rw-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 18px;border-bottom:1px solid var(--border);background:var(--bg-card);}
+  #rw-root .rw-title{font-size:13px;color:var(--text-muted);}
+  #rw-content{flex:1;overflow:auto;padding:22px 30px 40px;min-width:0;}
+  .ct-card .ct-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px;margin-bottom:6px;}
+  .ct-card .ct-box{border:1px solid var(--border);border-radius:10px;padding:12px 14px;background:var(--bg-page);}
+  .ct-card .ct-box h3{margin:0 0 8px;font-size:12.5px;font-weight:600;color:var(--text-muted);text-transform:none;}
+  .ct-card .ct-kv{display:flex;justify-content:space-between;gap:10px;font-size:13px;padding:3px 0;}
+  .ct-card .ct-kv>span:first-child{color:var(--text-muted);}
+  .ct-card .ct-kv>span:last-child{text-align:right;word-break:break-word;}
+  .ct-card .ct-hist{font-size:12px;color:var(--text-muted);margin-top:6px;}
+  .ct-btn{border:1px solid var(--border);background:transparent;border-radius:6px;padding:1px 6px;font-size:11px;cursor:pointer;color:var(--text-muted);margin-left:6px;}
+  .ct-btn:hover{color:var(--text);border-color:var(--accent);}
   .modal-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:20px;padding-top:16px;border-top:1px solid var(--border);}
   .assign-row{display:flex;gap:8px;align-items:end;margin-bottom:8px;}
   .assign-row .field{margin-bottom:0;flex:1;}
@@ -273,6 +289,7 @@
   </div>
   <div id="content"></div>
 </div>
+<div id="rw-root"><div class="backdrop"></div><div class="rw-win"><div class="rw-head"><span class="rw-title" id="rw-title"></span><button type="button" class="btn btn-ghost btn-sm" data-action="rw-close">✕ Bağla</button></div><div id="rw-content"></div></div></div>
 <div id="modal-root"><div class="backdrop" data-action="close-modal"></div><div class="modal-panel" id="modal-panel"></div></div>
 <script>
 /* ============ ICONS ============ */
@@ -533,7 +550,9 @@ function syncAdminGroup(){
   if(chev) chev.classList.toggle('open',open);
   document.querySelectorAll('#admin-group-items [data-screen]').forEach(b=>b.classList.toggle('active', b.dataset.screen===currentScreen));
 }
-function setContent(html){ document.getElementById('content').innerHTML=html; }
+// Ekranın yeri: adətən #content; hesabatın üstündəki pəncərədə Ödənişlər ekranı açılanda #rw-content (rw — aşağıda)
+let contentTargetId='content';
+function setContent(html){ document.getElementById(contentTargetId).innerHTML=html; }
 
 // Hər ekranın faktiki ehtiyac duyduğu cədvəllər (ad/borc kimi hesablanan
 // sahələr üçün başqa cədvəllərə də baxmaq lazım ola bilər).
@@ -617,6 +636,8 @@ async function ensureContractPayments(contractId){
 }
 
 async function renderScreen(){
+  // Hesabatın üstündə kart/redaktə forması açıqdır: altdakı hesabat yenidən çəkilmir (nəticə itməsin) — bağlananda yenilənəcək
+  if(rw && rw.mode!=='payments' && currentScreen===rw.base){ rw.changed=true; return; }
   renderNav();
   if(!screenAllowed(currentScreen)){
     setContent(`<div class="topbar"><div><h1>İcazə yoxdur</h1><div class="sub">Bu ekrana girişiniz yoxdur. Lazım olarsa admin ilə əlaqə saxlayın.</div></div></div>`);
@@ -2728,7 +2749,7 @@ function filterOverdue(rows, f){
 
 // Sütunların tək elanı: th/td ekran üçün, xl/type/width/val Excel üçün (hər ikisi eyni mənbədən qurulur)
 const OVERDUE_COLUMNS=[
-  {th:'<th>№</th>', xl:'Müqavilə №', type:'text', width:14, td:r=>`<td>${esc(r.c.nomre)}</td>`, val:r=>r.c.nomre},
+  {th:'<th>№</th>', xl:'Müqavilə №', type:'text', width:14, td:r=>`<td>${ctLinkHtml(r.c.id,r.c.nomre)}</td>`, val:r=>r.c.nomre},
   {th:'<th>Status</th>', xl:'Status', type:'text', width:13, td:r=>`<td>${statusTagHtml(r.c.statusId)}</td>`, val:r=>statusName(r.c.statusId)},
   {th:'<th>Tarix</th>', xl:'Müqavilə tarixi', type:'date', width:16, td:r=>`<td>${fmtDate(r.c.tarix)}</td>`, val:r=>r.c.tarix},
   {th:'<th>Müştəri</th>', xl:'Müştəri', type:'text', width:36, td:r=>`<td>${esc(r.customer)}</td>`, val:r=>r.customer},
@@ -2981,7 +3002,7 @@ const COLL_SUMMARY_COLUMNS=[
   {th:'<th class="num">Xalis</th>', xl:'Xalis', type:'money', width:16, td:r=>`<td class="num">${fmtMoney(r.net)}</td>`, val:r=>r.net},
 ];
 const COLL_DETAIL_COLUMNS=[
-  {th:'<th>Müqavilə №</th>', xl:'Müqavilə №', type:'text', width:14, td:r=>`<td>${esc(r.nomre||'—')}</td>`, val:r=>r.nomre},
+  {th:'<th>Müqavilə №</th>', xl:'Müqavilə №', type:'text', width:14, td:r=>`<td>${ctLinkHtml(r.cid,r.nomre)}</td>`, val:r=>r.nomre},
   {th:'<th>Status</th>', xl:'Status', type:'text', width:13, td:r=>`<td>${statusTagHtml(r.st)}</td>`, val:r=>statusName(r.st)},
   {th:'<th>Müştəri (SAA)</th>', xl:'Müştəri (SAA)', type:'text', width:36, td:r=>`<td>${esc(r.cust||'—')}</td>`, val:r=>r.cust},
   {th:'<th>Təhsilatçı</th>', xl:'Təhsilatçı', type:'text', width:30, td:r=>`<td class="muted">${esc(r.colName)}</td>`, val:r=>r.colName},
@@ -3009,7 +3030,7 @@ const COLL_ILKIN_SUMMARY_COLUMNS=[
   {th:'<th class="num">İlkin ödəniş /<br>çatdırılma xidməti</th>', xl:'İlkin ödəniş / çatdırılma xidməti', type:'money', width:22, td:r=>`<td class="num"><strong>${fmtMoney(r.amt)}</strong></td>`, val:r=>r.amt},
 ];
 const COLL_ILKIN_DETAIL_COLUMNS=[
-  {th:'<th>Müqavilə №</th>', xl:'Müqavilə №', type:'text', width:14, td:r=>`<td>${esc(r.nomre||'—')}</td>`, val:r=>r.nomre},
+  {th:'<th>Müqavilə №</th>', xl:'Müqavilə №', type:'text', width:14, td:r=>`<td>${ctLinkHtml(r.cid,r.nomre)}</td>`, val:r=>r.nomre},
   {th:'<th>Status</th>', xl:'Status', type:'text', width:13, td:r=>`<td>${statusTagHtml(r.st)}</td>`, val:r=>statusName(r.st)},
   {th:'<th>Müştəri (SAA)</th>', xl:'Müştəri (SAA)', type:'text', width:36, td:r=>`<td>${esc(r.cust||'—')}</td>`, val:r=>r.cust},
   {th:'<th>Müqavilə<br>tarixi</th>', xl:'Müqavilə tarixi', type:'date', width:14, td:r=>`<td>${fmtDate(r.date)}</td>`, val:r=>r.date},
@@ -3171,7 +3192,7 @@ function csDecorate(r){
 }
 // Sütunların tək elanı (ekran + Excel)
 const CS_COLUMNS=[
-  {th:'<th>№</th>', xl:'Müqavilə №', type:'text', width:12, td:r=>`<td>${esc(r.nomre)}</td>`, val:r=>r.nomre},
+  {th:'<th>№</th>', xl:'Müqavilə №', type:'text', width:12, td:r=>`<td>${ctLinkHtml(r.id,r.nomre)}</td>`, val:r=>r.nomre},
   {th:'<th>Status</th>', xl:'Status', type:'text', width:13, td:r=>`<td>${statusTagHtml(r.st)}</td>`, val:r=>statusName(r.st)},
   {th:'<th>Tarix</th>', xl:'Müqavilə tarixi', type:'date', width:14, td:r=>`<td>${fmtDate(r.tarix)}</td>`, val:r=>r.tarix},
   {th:'<th>Müştəri</th>', xl:'Müştəri', type:'text', width:32, td:r=>`<td>${esc(r.cust||'—')}</td>`, val:r=>r.cust},
@@ -3314,18 +3335,193 @@ function renderReportContracts(){
   `);
   refreshCs();
 }
-async function csOpenContract(id, nomre){
-  currentScreen='contracts'; contractStatusFilter='';
-  await renderScreen();
-  if(currentScreen!=='contracts') return;
-  pageNum.contracts=1;
-  renderContracts(nomre);   // siyahı həmin nömrə ilə süzülür (sətrin öz düymələri hüquqa görə)
-  if(can('contracts',2) && byId(state.contracts,id)) openContractForm(id);
+/* ---- Hesabatdan müqavilə kartı və pəncərələr (QAYDALAR 52) ----
+   Hesabatdan ekran keçidi YOXDUR: hər şey hesabatın üstündə açılır, «Bağla»-dan sonra hesabat eyni filtr/nəticə/tab/səhifə ilə qalır.
+   • № (ctLinkHtml) → müqavilə kartı (yalnız baxış; hüquq — «Müqavilələr» Baxış; bölmələr öz hüquqları ilə).
+   • «Müqavilə» düyməsi → dəyişiklik hüququ varsa redaktə forması, yoxdursa kart.
+   • «Ödənişlər» düyməsi → Ödənişlər ekranı böyük pəncərədə (#rw-content; tam funksiya, hüquqlara görə).
+   rw = {base: altdakı hesabat ekranı, mode:'card'|'edit'|'payments', changed, tok}. Pəncərədə api yazısı olubsa (rw.changed),
+   bağlananda hesabat AVTOMATİK yenilənir — tətbiq olunmuş (applied) filtrlərlə, tab/səhifə saxlanır (rwRefreshReport).
+   Pəncərə açıq ikən altdakı hesabatın renderScreen() ilə yenidən çəkilməsi buraxılır (nəticə itməsin). Server yoxlamaları dəyişmir. */
+let rw=null, rwSeq=0;
+function ctCanEdit(c){ return !!c && (isClosed(c)?canExtra('contract-status'):can('contracts',2)); }
+function ctLinkHtml(id, no){
+  const t=esc(no||'—');
+  return (id && can('contracts',1))?`<a href="#" class="cl-link" data-action="ct-card" data-id="${esc(id)}" title="Müqavilə kartı">${t}</a>`:t;
 }
-async function csOpenPayments(id){
+function ctBtnHtml(id){ return (id && can('contracts',1))?`<button type="button" class="ct-btn" data-action="ct-card" data-id="${esc(id)}" title="Müqavilə kartı">Kart</button>`:''; }
+const CT_CLOSE_BTN='<div class="modal-actions"><button type="button" class="btn btn-ghost" data-action="close-modal">Bağla</button></div>';
+function rwBegin(mode){
+  if(!rw) rw={base:currentScreen, mode, changed:false, tok:0};
+  rw.mode=mode; rw.tok=++rwSeq;
+  return rw.tok;
+}
+function rwAlive(tok){ return !!rw && rw.tok===tok && (rw.mode==='payments' || document.getElementById('modal-root').classList.contains('open')); }
+// modal bağlananda (kart/redaktə) — sinxron axın (closeModal(); renderScreen();) bitəndən sonra
+function rwAfterModalClose(){
+  if(!rw || rw.mode==='payments') return;
+  setTimeout(()=>{ if(rw && rw.mode!=='payments' && !document.getElementById('modal-root').classList.contains('open')) rwFinish(); }, 0);
+}
+async function rwFinish(){
+  const r=rw; if(!r) return;
+  rw=null;
+  if(r.mode==='payments'){
+    document.getElementById('rw-root').classList.remove('open');
+    document.getElementById('rw-content').innerHTML='';
+    contentTargetId='content';
+    currentScreen=r.base;
+    paymentsContractId=r.prevPay||null;
+    renderNav();
+  }
+  if(r.changed) await rwRefreshReport(r.base);
+}
+async function rwLoadContract(id){
+  await ensureLoaded(SCREEN_DEPS.contracts);
+  loadedContractPayments.delete(id);          // kart/forma üçün əməliyyatlar təzə gətirilsin
+  if(byId(state.contracts,id)) await ensureContractPayments(id);
+  return byId(state.contracts,id);
+}
+async function ctOpen(id, preferEdit){
+  if(!can('contracts',1)) return;
+  const tok=rwBegin('card');
+  const mp=document.getElementById('modal-panel');
+  mp.classList.add('wide');
+  mp.innerHTML=`<div class="muted" style="padding:40px;text-align:center;">Yüklənir…</div>`;
+  openModal();
+  let c;
+  try{ c=await rwLoadContract(id); }
+  catch(err){ if(rwAlive(tok)) mp.innerHTML=`<div class="banner">Məlumat yüklənmədi: ${esc(err.message)}</div>${CT_CLOSE_BTN}`; return; }
+  if(!rwAlive(tok)) return;
+  if(!c){ mp.innerHTML=`<h2>Müqavilə kartı</h2><div class="banner">Müqavilə tapılmadı — sizin əhatənizdə deyil və ya silinib.</div>${CT_CLOSE_BTN}`; return; }
+  if(preferEdit && ctCanEdit(c)){ ctEdit(id); return; }
+  mp.innerHTML=ctCardHtml(c);
+  if(can('calls',1)) fillCallsSection('ct-calls','op=contract&id='+encodeURIComponent(c.id),false);
+}
+function ctEdit(id){
+  if(!rw) rwBegin('edit'); else { rw.mode='edit'; rw.tok=++rwSeq; }
+  document.getElementById('modal-panel').classList.remove('wide');
+  openContractForm(id);
+}
+async function rwOpenPayments(id){
+  if(!can('payments',1) || rw) return;
+  rw={base:currentScreen, mode:'payments', changed:false, tok:++rwSeq, prevPay:paymentsContractId};
+  loadedContractPayments.delete(id);
   paymentsContractId=id;
+  document.getElementById('rw-title').textContent='Ödənişlər — hesabatın üstündə açılıb; bağlayanda hesabata qayıdırsınız';
+  document.getElementById('rw-root').classList.add('open');
+  contentTargetId='rw-content';
   currentScreen='payments';
   await renderScreen();
+}
+// Hesabatı tətbiq olunmuş filtrlərlə yenidən gətir (tab/səhifə saxlanır; formadakı dəyişdirilmiş, hələ «Axtar» basılmamış filtrlər də qalır)
+const RW_REPORTS={
+  'report-contracts':['contracts',()=>refreshCs()],
+  'report-overdue':['overdue',()=>refreshOverdueTable(),()=>overdueDrill,v=>{ overdueDrill=v; }],
+  'report-collections':['collections',()=>refreshCollections()],
+  'report-debtor-sales':['debtor-sales',()=>refreshDs()],
+  'report-monthly-plan':['monthly-plan',()=>refreshMp()],
+  'report-discounts':['discounts',()=>refreshEn()],
+  'report-sms':['sms',()=>refreshSm()],
+  'report-closing':['closing',()=>refreshBc()],
+  'report-calls':['report-calls',()=>refreshRc()],
+};
+async function rwRefreshReport(screen){
+  if(currentScreen!==screen) return;
+  const pages=Object.assign({}, pageNum);
+  if(screen==='calls'){   // Zənglər ekranı: kart düyməsi «Zəng tarixçəsi» tabındadır
+    if(clTab!=='today' && clR[clTab].applied) await clSearch(clTab, clR[clTab].applied);
+    else if(clTab==='today') await loadClToday();
+    if(currentScreen!==screen) return;
+    Object.assign(pageNum, pages); refreshCl(); return;
+  }
+  const cfg=RW_REPORTS[screen]; if(!cfg) return;
+  const d=REPORT_SEARCH[cfg[0]]; if(!d || !d.applied()) return;
+  const f=d.filters(), draft=JSON.parse(JSON.stringify(f)), keep=cfg[2]?cfg[2]():undefined;
+  const put=src=>{ Object.keys(f).forEach(k=>delete f[k]); Object.assign(f, JSON.parse(JSON.stringify(src))); };
+  put(d.applied());
+  try{ await d.search(); } finally { put(draft); }
+  if(currentScreen!==screen) return;
+  if(cfg[3]) cfg[3](keep);
+  Object.assign(pageNum, pages);
+  cfg[1]();
+  updateReportDirty(cfg[0]);
+}
+function ctKv(label, val){ return `<div class="ct-kv"><span>${label}</span><span>${val}</span></div>`; }
+function ctAssignHtml(c, role){
+  const R=ROLES[role], list=(c[R.field]||[]).slice().sort((a,b)=>(!a.son?0:1)-(!b.son?0:1) || (b.baslama||'').localeCompare(a.baslama||''));
+  const cur=role==='collector'?activeCollectorForContract(c):activeCuratorForContract(c);
+  const hist=list.filter(a=>a.son).map(a=>`<div>${esc(roleName(role,a[R.idKey]))} · ${fmtDate(a.baslama)} — ${fmtDate(a.son)}</div>`).join('');
+  const act=list.find(a=>!a.son);
+  return ctKv(R.label, cur?`<strong>${esc(roleName(role,cur))}</strong>${act&&act.baslama?`<div class="muted" style="font-size:12px;">${fmtDate(act.baslama)}-dan</div>`:''}`:'<span class="muted">Təyin olunmayıb</span>')
+    +(hist?`<div class="ct-hist">Əvvəlki: ${hist}</div>`:'');
+}
+function ctCardHtml(c){
+  const cu=byId(state.customers,c.customerId)||null;
+  const pays=state.payments.filter(p=>p.contractId===c.id);
+  const debt=contractDebt(c), sched=contractScheduleDebt(c);
+  const real=pays.filter(p=>!isReturnPayment(p) && !isDiscountPayment(p) && Number(p.meblag)>0);
+  const last=real.reduce((m,p)=>(p.odemeTarixi||'')>m?p.odemeTarixi:m,'');
+  const today=new Date(); today.setHours(0,0,0,0);
+  const startIso=last||graceStartIso(c.tarix);
+  const gec=(debt>0.009 && startIso && !isClosed(c))?monthsSince(startIso,today):0;
+  const ret=contractReturnedSum(c.id), disc=Number(discountSums[c.id])||0;
+  const phones=cu?[cu.elaqeNomre1,cu.elaqeNomre2].filter(Boolean):[];
+  const court=courtEntriesSorted(c);
+  const showPays=can('payments',1);
+  const ops=pays.slice().sort((a,b)=>(b.odemeTarixi||'').localeCompare(a.odemeTarixi||'') || (b.createdAt||'').localeCompare(a.createdAt||''));
+  const payRows=ops.map(p=>{ const r=isReturnPayment(p), d=isDiscountPayment(p), amt=Number(p.meblag)||0;
+    return `<tr><td>${fmtDate(p.odemeTarixi)}</td><td>${d?'<span class="tag tag-amber">Endirim</span>':`<span class="tag ${r?'tag-red':'tag-green'}">${r?'Geri qaytarma':'Ödəniş'}</span>`}</td>
+      <td class="num" style="${amt<0?'color:var(--red);':''}">${fmtMoney(amt)}</td><td class="muted">${p.collectorId?esc(collectorName(p.collectorId)):'—'}</td>
+      <td class="muted" style="font-size:12px;white-space:normal;">${esc(d?(p.qeyd||''):(p.qrafikAyLabel||''))}</td></tr>`; }).join('');
+  return `<div class="ct-card" id="ct-card" data-id="${esc(c.id)}">
+    <h2>Müqavilə № ${esc(c.nomre||'—')} ${statusTagHtml(c.statusId)}${isIncomplete(c)?' '+INCOMPLETE_TAG:''} <span class="muted" style="font-size:13px;font-weight:400;">— ${esc(customerName(c.customerId))}</span></h2>
+    <div class="ct-grid">
+      <div class="ct-box"><h3>Müqavilə</h3>
+        ${ctKv('Tarix',fmtDate(c.tarix))}
+        ${ctKv('Status',statusTagHtml(c.statusId)+(c.statusTarix?` <span class="muted" style="font-size:12px;">${fmtDate(c.statusTarix)}-dan</span>`:''))}
+        ${ctKv('Satıcı',esc(salespersonName(c.salespersonId)))}
+        ${ctKv('Satışın məbləği',fmtMoney(c.meblag))}
+        ${ret?ctKv('Geri qaytarma',`<span style="color:var(--red);">${fmtMoney(-ret)}</span>`):''}
+        ${ctKv('İlkin ödəniş / çatdırılma',fmtMoney(c.ilkinOdenis))}
+        ${ctKv('Müddət',(Number(c.muddet)||0)?esc(c.muddet)+' ay':'—')}
+        ${ctKv('Aylıq taksit',fmtMoney(contractMonthly(c)))}
+        ${c.qeyd?`<div class="ct-hist" style="white-space:pre-wrap;">${esc(c.qeyd)}</div>`:''}
+      </div>
+      <div class="ct-box"><h3>Borc</h3>
+        ${ctKv('Qalıq borc',`<span class="tag ${debt>0.009?'tag-red':'tag-green'}">${fmtMoney(debt)}</span>`)}
+        ${ctKv('Qrafik üzrə borc',`<span class="tag ${sched>0.009?'tag-red':'tag-green'}">${fmtMoney(sched)}</span>`)}
+        ${ctKv('Gecikmə (ay)',gec>=OVERDUE_MIN_MONTHS?`<span class="tag tag-red">${gec}</span>`:String(gec))}
+        ${ctKv('Ödənilib',fmtMoney(contractPaidSum(c.id)-disc))}
+        ${disc?ctKv('Endirim',fmtMoney(disc)):''}
+        ${ctKv('Son ödəniş',last?fmtDate(last):'—')}
+      </div>
+      <div class="ct-box"><h3>Müştəri</h3>
+        ${ctKv('SAA',esc(cu?(fullName(cu)||'—'):'—'))}
+        ${cu&&cu.finKod?ctKv('FİN',esc(cu.finKod)):''}
+        ${ctKv('Telefon',phones.length?phones.map(esc).join('<br>'):'—')}
+        ${cu&&cu.faktikiUnvan?ctKv('Faktiki ünvan',esc(cu.faktikiUnvan)):''}
+        ${cu&&cu.qeydiyyatUnvani?ctKv('Qeydiyyat ünvanı',esc(cu.qeydiyyatUnvani)):''}
+      </div>
+      <div class="ct-box"><h3>Təyinatlar</h3>
+        ${ctAssignHtml(c,'collector')}
+        <div style="height:6px;"></div>
+        ${ctAssignHtml(c,'curator')}
+      </div>
+    </div>
+    ${showPays?`<div class="section-title" style="margin-top:14px;">Ödənişlər${ops.length?' ('+ops.length+')':''}</div>
+      <div class="card" style="max-height:240px;overflow:auto;"><table class="table-compact"><thead><tr><th>Tarix</th><th>Növ</th><th class="num">Məbləğ</th><th>Təhsilatçı</th><th>Qrafik ayı / səbəb</th></tr></thead>
+      <tbody>${payRows||'<tr><td colspan="5" class="empty" style="padding:18px;">Əməliyyat yoxdur</td></tr>'}</tbody></table></div>`:''}
+    ${c.mehkemeQeydleri!==undefined?`<div class="section-title" style="margin-top:14px;">Məhkəmə qeydləri${court.length?' ('+court.length+')':''}</div>
+      ${court.length?`<div style="max-height:200px;overflow:auto;">${court.map(e=>`<div class="ct-box" style="margin-bottom:6px;padding:8px 12px;"><div class="muted" style="font-size:12px;">${fmtDate(e.tarix)}</div><div style="white-space:pre-wrap;word-break:break-word;font-size:13px;">${esc(e.qeyd)}</div></div>`).join('')}</div>`:'<div class="muted" style="font-size:13px;">Məhkəmə qeydi yoxdur</div>'}`:''}
+    ${can('calls',1)?'<div id="ct-calls"></div>':''}
+    <div class="modal-actions" style="justify-content:space-between;">
+      <div><button type="button" class="btn btn-ghost admin-only" data-action="show-history" data-kind="contract" data-id="${esc(c.id)}" data-title="Müqavilə № ${esc(c.nomre)}">Tarixçə</button></div>
+      <div style="display:flex;gap:10px;">
+        ${ctCanEdit(c)?`<button type="button" class="btn btn-ghost" data-action="ct-edit" data-id="${esc(c.id)}">${isClosed(c)?'Statusu dəyiş':'Dəyiş'}</button>`:''}
+        <button type="button" class="btn btn-primary" data-action="close-modal">Bağla</button>
+      </div>
+    </div>
+  </div>`;
 }
 
 /* ---- Hesabat 4: Borclu müştərilərə satışlar ----
@@ -3342,7 +3538,7 @@ function dsDecorate(r){ return Object.assign(r,{spName:csPerson(state.salespeopl
 const DS_COLUMNS=[
   {th:'<th>Müştəri</th>', xl:'Müştəri', type:'text', width:32, td:r=>`<td>${esc(r.cust||'—')}<div class="muted" style="font-size:12px;white-space:nowrap;">${esc(r.phone||'')}</div></td>`, val:r=>r.cust},
   {th:'<th>Əlaqə</th>', xl:'Əlaqə nömrəsi', type:'text', width:22, td:null, val:r=>r.phone},
-  {th:'<th>Yeni<br>müqavilə №</th>', xl:'Yeni müqavilə №', type:'text', width:14, td:r=>`<td>${esc(r.nomre)}</td>`, val:r=>r.nomre},
+  {th:'<th>Yeni<br>müqavilə №</th>', xl:'Yeni müqavilə №', type:'text', width:14, td:r=>`<td>${ctLinkHtml(r.id,r.nomre)}</td>`, val:r=>r.nomre},
   {th:'<th>Status</th>', xl:'Yeni müqavilənin statusu', type:'text', width:13, td:r=>`<td>${statusTagHtml(r.st)}</td>`, val:r=>statusName(r.st)},
   {th:'<th>Satış<br>tarixi</th>', xl:'Satış tarixi', type:'date', width:13, td:r=>`<td>${fmtDate(r.tarix)}</td>`, val:r=>r.tarix},
   {th:'<th class="num">Satış<br>məbləği</th>', xl:'Satış məbləği', type:'money', width:14, td:r=>`<td class="num">${fmtMoney(r.sale)}</td>`, val:r=>r.sale},
@@ -3552,7 +3748,7 @@ const MP_SUMMARY_COLUMNS=[
   {th:'<th class="num">İcra %</th>', xl:'İcra %', type:'money', width:10, td:r=>mpPctTd(r.pct), val:r=>r.pct},
 ];
 const MP_DETAIL_COLUMNS=[
-  {th:'<th>Müqavilə №</th>', xl:'Müqavilə №', type:'text', width:14, td:r=>`<td>${esc(r.nomre||'—')}</td>`, val:r=>r.nomre},
+  {th:'<th>Müqavilə №</th>', xl:'Müqavilə №', type:'text', width:14, td:r=>`<td>${ctLinkHtml(r.id,r.nomre)}</td>`, val:r=>r.nomre},
   {th:'<th>Status</th>', xl:'Status', type:'text', width:13, td:r=>`<td>${statusTagHtml(r.st)}</td>`, val:r=>statusName(r.st)},
   {th:'<th>Müştəri</th>', xl:'Müştəri (SAA)', type:'text', width:32, td:r=>`<td>${esc(r.cust||'—')}<div class="muted" style="font-size:12px;white-space:nowrap;">${esc(r.phone||'')}</div></td>`, val:r=>r.cust},
   {th:'<th>Əlaqə</th>', xl:'Əlaqə nömrəsi', type:'text', width:22, td:null, val:r=>r.phone},
@@ -3738,7 +3934,7 @@ const CL_HISTORY_COLS=['vaxt','no','cust','kime','nomre','el','dn','ved','vt','v
 // Ekranda zəng tarixçəsi yığcamdır (7 sütun): vaxt + əməkdaş, № + müştəri, əlaqə + danışıq nəticəsi bir xanada; qeyd 2 sətir (klik — tam)
 const CL_HISTORY_SCREEN=[
   {th:'<th>Vaxt / əməkdaş</th>', td:c=>`<td style="white-space:nowrap;">${clVaxt(c.vaxt)}<div class="muted" style="font-size:11.5px;">${esc(c.user)}</div></td>`},
-  {th:'<th>№ / müştəri</th>', td:c=>`<td>${can('calls',1)?`<a href="#" class="cl-link" data-action="cl-open" data-id="${c.cid}">${esc(c.no)}</a>`:esc(c.no)}<div style="font-size:12px;">${esc(c.cust||'')}</div></td>`},
+  {th:'<th>№ / müştəri</th>', td:c=>`<td>${can('calls',1)?`<a href="#" class="cl-link" data-action="cl-open" data-id="${c.cid}">${esc(c.no)}</a>`:esc(c.no)}${ctBtnHtml(c.cid)}<div style="font-size:12px;">${esc(c.cust||'')}</div></td>`},
   CL_CALL_COLS.kime,
   {th:'<th>Nəticə</th>', td:c=>`<td style="white-space:nowrap;">${lkTagHtml(clVal(c.el))}${c.dn?`<div style="margin-top:3px;">${lkTagHtml(clVal(c.dn))}</div>`:''}</td>`},
   CL_CALL_COLS.ved, CL_CALL_COLS.nz,
@@ -4145,7 +4341,7 @@ function resetBcFilters(){ bcFilters={months:'2', satici:'', tehsilatci:'', prob
 resetBcFilters();
 const BC_DIGER={'':'Hamısı', none:'Digər açıq borcu olmayanlar', nooverdue:'Digər müqavilələrində gecikmə olmayanlar'};
 const bcCell={
-  no:{th:'<th>№</th>', xl:'Müqavilə №', type:'text', width:13, td:r=>`<td>${can('calls',1)?`<a href="#" class="cl-link" data-action="cl-open" data-id="${r.cid}" title="Zəng kartı">${esc(r.no)}</a>`:esc(r.no)}</td>`, val:r=>r.no},
+  no:{th:'<th>№</th>', xl:'Müqavilə №', type:'text', width:13, td:r=>`<td style="white-space:nowrap;">${can('calls',1)?`<a href="#" class="cl-link" data-action="cl-open" data-id="${r.cid}" title="Zəng kartı">${esc(r.no)}</a>`:esc(r.no)}${ctBtnHtml(r.cid)}</td>`, val:r=>r.no},
   st:{th:'<th>Status</th>', xl:'Status', type:'text', width:12, td:r=>`<td>${statusTagHtml(r.st)}</td>`, val:r=>statusName(r.st)},
   cust:{th:'<th>Müştəri / telefon</th>', xl:'Müştəri', type:'text', width:32, td:r=>`<td>${clCust(r)}</td>`, val:r=>r.cust},
   tel:{th:'', xl:'Telefon', type:'text', width:24, td:()=>'', val:r=>(r.tel||[]).join(', ')},
@@ -4729,7 +4925,7 @@ const SM_STATUS={sent:['Göndərildi','tag-green'], failed:['Göndərilmədi','t
 const SM_COLUMNS=[
   {th:'<th>Vaxt</th>', xl:'Vaxt (Bakı)', type:'text', width:17, td:r=>`<td style="white-space:nowrap;">${esc(fmtDate(r.at.slice(0,10))+' '+r.at.slice(11))}</td>`, val:r=>fmtDate(r.at.slice(0,10))+' '+r.at.slice(11)},
   {th:'<th>Növ</th>', xl:'Növ', type:'text', width:11, td:r=>`<td>${esc(SMS_TYPES[r.nov]||r.nov)}${r.retry?' <span class="muted" style="font-size:11px;">(təkrar)</span>':''}</td>`, val:r=>(SMS_TYPES[r.nov]||r.nov)+(r.retry?' (təkrar)':'')},
-  {th:'<th>Müqavilə №</th>', xl:'Müqavilə №', type:'text', width:13, td:r=>`<td>${esc(r.no)}</td>`, val:r=>r.no},
+  {th:'<th>Müqavilə №</th>', xl:'Müqavilə №', type:'text', width:13, td:r=>`<td>${r.contract?ctLinkHtml(r.contract,r.no):esc(r.no)}</td>`, val:r=>r.no},
   {th:'<th>Müştəri</th>', xl:'Müştəri', type:'text', width:28, td:r=>`<td>${esc(r.customer)}</td>`, val:r=>r.customer},
   {th:'<th>Nömrə</th>', xl:'Nömrə', type:'text', width:15, td:r=>`<td class="muted">${r.msisdn?'+'+esc(r.msisdn):'—'}</td>`, val:r=>r.msisdn?'+'+r.msisdn:''},
   {th:'<th>Mətn</th>', xl:'Mətn', type:'text', width:50, td:r=>`<td style="font-size:12px;white-space:normal;max-width:380px;">${esc(r.metn)}</td>`, val:r=>r.metn},
@@ -5152,7 +5348,7 @@ function resetEnFilters(){ const t=bakuDateIso(); enFilters={from:t.slice(0,8)+'
 resetEnFilters();
 const EN_COLUMNS=[
   {th:'<th>Tarix</th>', xl:'Tarix', type:'date', width:13, td:r=>`<td>${fmtDate(r.date)}</td>`, val:r=>r.date},
-  {th:'<th>Müqavilə №</th>', xl:'Müqavilə №', type:'text', width:14, td:r=>`<td>${esc(r.no)}</td>`, val:r=>r.no},
+  {th:'<th>Müqavilə №</th>', xl:'Müqavilə №', type:'text', width:14, td:r=>`<td>${ctLinkHtml(r.contract,r.no)}</td>`, val:r=>r.no},
   {th:'<th>Müştəri</th>', xl:'Müştəri', type:'text', width:30, td:r=>`<td>${esc(r.customer)}</td>`, val:r=>r.customer},
   {th:'<th>Status</th>', xl:'Status', type:'text', width:14, td:r=>`<td>${statusTagHtml(r.status)}</td>`, val:r=>{ const x=statusById(r.status); return x?x.ad:''; }},
   {th:'<th>Təhsilatçı</th>', xl:'Təhsilatçı', type:'text', width:24, td:r=>`<td class="muted">${r.collector?esc(collectorName(r.collector)):'—'}</td>`, val:r=>r.collector?collectorName(r.collector):''},
@@ -6095,7 +6291,7 @@ async function uaSave(){
 
 /* ============ MODAL PLUMBING ============ */
 function openModal(){ document.getElementById('modal-root').classList.add('open'); }
-function closeModal(){ document.getElementById('modal-root').classList.remove('open'); const mp=document.getElementById('modal-panel'); mp.innerHTML=''; mp.classList.remove('wide'); }
+function closeModal(){ document.getElementById('modal-root').classList.remove('open'); const mp=document.getElementById('modal-panel'); mp.innerHTML=''; mp.classList.remove('wide'); rwAfterModalClose(); }
 
 /* ============ DELETE ============ */
 async function deleteRecord(col, id, label){
@@ -6270,8 +6466,11 @@ document.addEventListener('click', async (e)=>{
   if(action==='add-creport'){ openCollectorReportForm(); return; }
   if(action==='edit-creport'){ openCollectorReportForm(id); return; }
   if(action==='delete-creport'){ await withButtonLoading(btn, ()=>deleteCollectorReport(id)); return; }
-  if(action==='cs-open-contract'){ await csOpenContract(id, btn.dataset.nomre||''); return; }
-  if(action==='cs-open-payments'){ await csOpenPayments(id); return; }
+  if(action==='cs-open-contract'){ await ctOpen(id, true); return; }    // dəyişiklik hüququ → redaktə forması, yoxdursa kart
+  if(action==='cs-open-payments'){ await rwOpenPayments(id); return; }  // Ödənişlər ekranı hesabatın üstündə pəncərədə
+  if(action==='ct-card'){ e.preventDefault(); await ctOpen(id, false); return; }
+  if(action==='ct-edit'){ ctEdit(id); return; }
+  if(action==='rw-close'){ await rwFinish(); return; }
   if(action==='report-search'){ await withButtonLoading(btn, ()=>runReportSearch(btn.dataset.report)); return; }
   if(action==='coll-tab'){ coll.tab=COLL_TABS.includes(btn.dataset.tab)?btn.dataset.tab:'summary'; pageNum['report-collections']=1;
     document.querySelectorAll('.tabs .tab').forEach(t=>t.classList.toggle('active', t.dataset.tab===coll.tab)); refreshCollections(); return; }
@@ -6519,6 +6718,7 @@ async function apiPaymentsForContract(contractId){
 async function apiAdd(col,data){
   const r=await fetch(API_BASE+col,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
   if(!r.ok) throw new Error(await readErr(r,'Əlavə etmə xətası ('+col+')'));
+  if(rw) rw.changed=true;   // hesabatın üstündəki pəncərədə dəyişiklik — bağlananda hesabat yenilənsin
   return r.json();
 }
 async function apiUpdate(col,id,data,opts){
@@ -6530,11 +6730,13 @@ async function apiUpdate(col,id,data,opts){
   }
   const r=await fetch(API_BASE+col+'&id='+encodeURIComponent(id),{method:'PUT',headers,body:JSON.stringify(data)});
   if(!r.ok) throw new Error(await readErr(r,'Yeniləmə xətası ('+col+')'));
+  if(rw) rw.changed=true;   // hesabatın üstündəki pəncərədə dəyişiklik — bağlananda hesabat yenilənsin
   return r.json();
 }
 async function apiDelete(col,id){
   const r=await fetch(API_BASE+col+'&id='+encodeURIComponent(id),{method:'DELETE'});
   if(!r.ok) throw new Error(await readErr(r,'Silmə xətası ('+col+')'));
+  if(rw) rw.changed=true;   // hesabatın üstündəki pəncərədə dəyişiklik — bağlananda hesabat yenilənsin
   return r.json();
 }
 

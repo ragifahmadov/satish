@@ -308,3 +308,18 @@ Bu fayl brauzerdən açılmır (`.htaccess`). Yeni ekran/hesabat/skript əlavə 
    Planı 0 olan sətirdə səbəb (`why`, server hesablayır): «Borc yoxdur» / «Qrafik yoxdur» / «Ödəniş vaxtı çatmayıb» / «Endirim edilib» /
    «Qabaqcadan ödənib» — ekranda Plan xanasında, Excel-də ayrıca «Planın qeydi» sütunu. Cəmlər dəyişmir (planı 0), say artır.
    «Təhsilatçılar üzrə» tabının «Müqavilə sayı» eyni qaydadır (planı, dövrdə ödənişi olan və ya açıq). Yarımçıq və dövrdən əvvəl bağlanmış — yoxdur.
+52. **Hesabatlardan müqavilə kartı və pəncərələr** (`app.html`: `ctLinkHtml`, `ctBtnHtml`, `ctOpen`, `rwOpenPayments`, `rwRefreshReport`).
+   Hesabatdan başqa ekrana KEÇİD YOXDUR — hər şey hesabatın üstündə açılır, «Bağla»-dan sonra hesabat eyni filtr/nəticə/tab/səhifə ilə qalır.
+   • Müqavilə № → **müqavilə kartı** (yalnız baxış): №, tarix, status, satıcı, məbləğ, geri qaytarma, ilkin, müddət, aylıq; qalıq, qrafik borcu,
+     gecikmə (ay), ödənilib, endirim, son ödəniş; müştəri SAA, FİN, telefonlar, ünvan (serverin verdiyi səviyyədə); hazırkı təhsilatçı/kurator
+     + əvvəlkilər; ödənişlər (yalnız «Ödənişlər» Baxış), məhkəmə qeydləri, zənglər (yalnız «Zənglər» Baxış). Hüquq — «Müqavilələr» Baxış;
+     yoxdursa № adi mətndir. Dəyişiklik hüququ varsa kartda «Dəyiş» (Bağlıda — status hüququ ilə «Statusu dəyiş») → adi redaktə forması.
+   • № → kart: Müqavilə axtarışı, Gecikmiş, Cari ay planı (Detallı), Borclu satışlar, Təhsilat hesabatı (Detallı + İlkin ödəniş — detallı),
+     Endirimlər, SMS-lər. Bağlanan müqavilələr və Zənglər (Hesabat: Zənglər → Detallı, Zənglər → tarixçə): № əvvəlki kimi zəng kartı,
+     müqavilə kartı — yanında ayrıca «Kart» düyməsi. Yeni hesabatda müqavilə № sütunu `ctLinkHtml(id, nomre)` ilə yazılır.
+   • Sətirdəki «Müqavilə»: dəyişiklik hüququ → redaktə forması, yalnız Baxış → kart. «Ödənişlər»: Ödənişlər ekranı böyük pəncərədə
+     (`#rw-root`, ekran `#rw-content`-ə çəkilir — `contentTargetId`), tam funksiya, hüquqlara görə.
+   • Pəncərədə api yazısı olubsa (`apiAdd/apiUpdate/apiDelete` → `rw.changed`), bağlananda hesabat AVTOMATİK yenilənir: tətbiq olunmuş
+     (applied) filtrlərlə, tab və səhifə saxlanır, formada dəyişdirilmiş amma «Axtar» basılmamış filtrlər də yerində qalır (xəbərdarlıq ilə).
+     Yeni hesabat bu imkanı istəsə — `RW_REPORTS`-a əlavə olunur. Pəncərə açıq ikən altdakı hesabatın `renderScreen()` ilə yenidən çəkilməsi buraxılır.
+   • Yalnız brauzer dəyişikliyidir: məlumat mövcud API-lərdən (api.php, calls-api.php) — əhatə, hüquq və log serverdə əvvəlki kimi.

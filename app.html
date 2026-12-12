@@ -155,13 +155,6 @@
   .cl-clamp.open{display:block;-webkit-line-clamp:unset;}
   table.cl-hist td{vertical-align:top;}
   @media (max-width:1180px){ table.cl-hist td{font-size:11.5px;padding:5px 7px;} table.cl-hist thead th{padding:0 7px 6px;} table.cl-hist .tag{font-size:10.5px;padding:2px 6px;} .cl-clamp{max-width:200px;} }
-  /* Cari ay planı → Detallı: kiçik monitorda yana sürüşmədən sığsın (QAYDALAR 53) */
-  table.mp-det td{vertical-align:top;}
-  table.mp-det .sub2{font-size:11.5px;color:var(--text-muted);margin-top:2px;white-space:nowrap;}
-  table.mp-det .mp-addr{font-size:11.5px;color:var(--text-muted);margin-top:2px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;max-width:260px;}
-  table.mp-det .mp-acts{display:flex;flex-direction:column;gap:4px;align-items:stretch;}
-  table.mp-det .mp-acts .btn{padding:3px 8px;font-size:11.5px;}
-  @media (max-width:1180px){ table.mp-det td{font-size:11.5px;padding:5px 7px;} table.mp-det thead th{padding:0 7px 6px;} table.mp-det .tag{font-size:10.5px;padding:2px 6px;} table.mp-det .sub2,table.mp-det .mp-addr{font-size:10.5px;} table.mp-det .mp-addr{max-width:180px;} }
   tr.clickable:hover td{background:rgba(184,134,63,.07);}
   .chips{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;}
   .chip{padding:6px 13px;border:1px solid var(--border);border-radius:20px;background:var(--bg-card);color:var(--text);font-size:12.5px;cursor:pointer;font-family:inherit;}
@@ -173,6 +166,18 @@
   .tab.active{color:var(--text);border-bottom-color:var(--accent);font-weight:600;}
   tr.total-row td{font-weight:600;background:rgba(184,134,63,.09);}
   .diff td{vertical-align:top;white-space:pre-wrap;word-break:break-word;}
+  /* Hesabat cədvəlinin çərçivəsi (QAYDALAR 53): hündürlüyü ekranın qalan hissəsi qədər (fitReportFrames), sətirlər içində sürüşür —
+     yana sürüşdürmə zolağı həmişə ekranın aşağısında görünür; başlıq yuxarıda, 1-ci sütun (№/ad) solda sabit qalır */
+  .rep-frame{overflow:auto;scrollbar-width:auto;scrollbar-color:rgba(184,134,63,.55) transparent;}
+  .rep-frame::-webkit-scrollbar{width:11px;height:13px;}
+  .rep-frame::-webkit-scrollbar-thumb{background:rgba(184,134,63,.5);border-radius:7px;border:2px solid var(--bg-card);}
+  .rep-frame::-webkit-scrollbar-thumb:hover{background:rgba(184,134,63,.75);}
+  .rep-frame::-webkit-scrollbar-track{background:rgba(184,134,63,.08);}
+  .rep-frame thead th{position:sticky;top:0;z-index:2;background:var(--bg-card);padding-top:8px;box-shadow:inset 0 -1px 0 var(--border);}
+  .rep-frame tbody td:first-child:not([colspan]){position:sticky;left:0;z-index:1;background:var(--bg-card);box-shadow:inset -1px 0 0 var(--border);}
+  .rep-frame thead th:first-child{left:0;z-index:3;box-shadow:inset -1px -1px 0 var(--border);}
+  .rep-frame tbody tr:hover td:first-child:not([colspan]){background:linear-gradient(rgba(184,134,63,.05),rgba(184,134,63,.05)),var(--bg-card);}
+  .rep-frame tr.total-row td:first-child{background:linear-gradient(rgba(184,134,63,.09),rgba(184,134,63,.09)),var(--bg-card);}
   .scroll-y{max-height:58vh;overflow-y:auto;}
   .scroll-y thead th{position:sticky;top:0;background:var(--bg-card);z-index:1;}
   .scope-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--green-bg);color:var(--text);border-radius:8px;padding:8px 14px;margin-bottom:12px;font-size:13px;}
@@ -560,6 +565,39 @@ function syncAdminGroup(){
 // Ekranın yeri: adətən #content; hesabatın üstündəki pəncərədə Ödənişlər ekranı açılanda #rw-content (rw — aşağıda)
 let contentTargetId='content';
 function setContent(html){ document.getElementById(contentTargetId).innerHTML=html; }
+// Hesabat çərçivələri (.rep-frame): hündürlük = ekranın çərçivədən aşağı qalan hissəsi (səhifə yuxarıdadırsa), azı ekranın çoxu —
+// belə ki yana sürüşdürmə zolağı ekranın aşağısında görünsün. Cədvəl qısadırsa çərçivə onun öz hündürlüyündədir (daxili sürüşmə yoxdur).
+const REP_FRAME_BOTTOM=64;   // çərçivədən aşağı: səhifələmə sətri
+function fitReportFrames(){
+  const vh=window.innerHeight;
+  document.querySelectorAll('.rep-frame').forEach(el=>{
+    if(!el.offsetParent) return;   // gizli tab
+    const top=el.getBoundingClientRect().top+window.scrollY;
+    el.style.maxHeight=Math.max(vh-top-REP_FRAME_BOTTOM, vh-130, 280)+'px';
+  });
+}
+let repFrameRaf=0;
+function scheduleFitFrames(){ if(repFrameRaf || typeof requestAnimationFrame!=='function') return; repFrameRaf=requestAnimationFrame(()=>{ repFrameRaf=0; fitReportFrames(); }); }
+if(typeof window.addEventListener==='function') window.addEventListener('resize', scheduleFitFrames);
+// Təkər: çərçivə ekrana tam sığmayıbsa əvvəlcə SƏHİFƏ sürüşür (çərçivə görünənə qədər), sonra çərçivənin sətirləri
+document.addEventListener('wheel', (e)=>{
+  if(e.shiftKey || Math.abs(e.deltaY)<Math.abs(e.deltaX)) return;   // yana sürüşdürmə — çərçivənin özü
+  const fr=e.target.closest && e.target.closest('.rep-frame');
+  if(!fr || fr.scrollHeight<=fr.clientHeight) return;
+  const r=fr.getBoundingClientRect(), vh=window.innerHeight;
+  const down=e.deltaY>0;
+  const room=down?(document.documentElement.scrollHeight-window.innerHeight-window.scrollY):window.scrollY;
+  if(room<=0) return;
+  if((down && r.bottom>vh+1) || (!down && r.top<-1)){
+    e.preventDefault();
+    const step=e.deltaMode===1?e.deltaY*16:e.deltaY;
+    window.scrollBy(0, down?Math.min(step, r.bottom-vh):Math.max(step, r.top));
+  }
+}, {passive:false});
+document.addEventListener('DOMContentLoaded', ()=>{
+  const c=document.getElementById('content');
+  if(c && typeof MutationObserver==='function') new MutationObserver(scheduleFitFrames).observe(c,{childList:true,subtree:true});
+});
 
 // Hər ekranın faktiki ehtiyac duyduğu cədvəllər (ad/borc kimi hesablanan
 // sahələr üçün başqa cədvəllərə də baxmaq lazım ola bilər).
@@ -2284,7 +2322,7 @@ function refreshCollectorPlan(){
   if(cpR.loading || !cpR.loaded){ sumEl.innerHTML=''; box.innerHTML=`<div class="card muted" style="padding:40px;text-align:center;">Hesablanır…</div>`; return; }
   const t=cpTotals(rows);
   sumEl.innerHTML=`<span id="cp-period">${esc(cpR.period?planPeriodText(cpR.period):cpMonthLabel())}</span> &nbsp;·&nbsp; Cəmi plan: <strong>${fmtMoney(t.plan)}</strong> (keçmişdən ${fmtMoney(t.arrears)} + cari ay ${fmtMoney(t.cur)}) &nbsp;·&nbsp; Yığılıb: <strong>${fmtMoney(t.coll)}</strong> &nbsp;·&nbsp; İcra: cari ay ${cpPctHtml(t.pctCur)} ümumi ${cpPctHtml(t.pctAll)} &nbsp;·&nbsp; Xərclər: <strong>${fmtMoney(t.exp)}</strong>`;
-  box.innerHTML=`<div class="card"><div class="table-scroll"><table class="table-compact" id="cp-table">
+  box.innerHTML=`<div class="card"><div class="table-scroll rep-frame"><table class="table-compact" id="cp-table">
     <thead><tr>${CP_COLUMNS.map(c=>c.th).join('')}</tr></thead><tbody>${rows.length
       ? rows.map(r=>`<tr>${CP_COLUMNS.map(c=>c.td(r)).join('')}</tr>`).join('')
         +`<tr class="total-row"><td>Cəmi</td><td class="num">${t.contracts}</td><td class="num">${fmtMoney(t.arrears)}</td><td class="num">${fmtMoney(t.cur)}</td><td class="num">${fmtMoney(t.plan)}</td><td class="num">${fmtMoney(t.coll)}</td><td class="num">${cpPctHtml(t.pctCur)}</td><td class="num">${cpPctHtml(t.pctAll)}</td><td class="num">${fmtMoney(t.exp)}</td><td class="num">${fmtMoney(t.rest)}</td></tr>`
@@ -2859,7 +2897,7 @@ function refreshOverdueTable(){
     gw.style.display=isList?'none':'';
     if(!isList){
       const groups=overdueGroupRows(all, overdueTab), cols=overdueGroupColumns(overdueTab), t=overdueGroupTotals(groups);
-      gw.innerHTML=`<div class="card"><div class="table-scroll"><table class="table-compact" id="overdue-group-table">
+      gw.innerHTML=`<div class="card"><div class="table-scroll rep-frame"><table class="table-compact" id="overdue-group-table">
         <thead><tr>${cols.map(c=>c.th).join('')}</tr></thead><tbody>${groups.length
           ? groups.map(g=>`<tr class="clickable" data-action="overdue-drill" data-kind="${overdueTab}" data-id="${esc(g.id)}" title="Bu şəxsin müqavilələri — Ümumi siyahıda">${cols.map(c=>c.td(g)).join('')}</tr>`).join('')
             +`<tr class="total-row"><td>Cəmi</td><td class="num">${t.cnt}</td><td class="num">${fmtMoney(t.sale)}</td><td class="num">${fmtMoney(t.debt)}</td><td class="num">${fmtMoney(t.sched)}</td><td class="num">${fmtAvg(t.avg)}</td></tr>`
@@ -2926,7 +2964,7 @@ function renderReportOverdue(){
     ${reportDirtyHtml('overdue')}
     <div class="tabs">${[['list','Ümumi siyahı'],...Object.entries(OVERDUE_GROUPS).map(([k,g])=>[k,g.tab])].map(([k,l])=>`<button type="button" class="tab${overdueTab===k?' active':''}" data-action="overdue-tab" data-tab="${k}">${l}</button>`).join('')}</div>
     <div id="overdue-summary" class="muted" style="font-size:13px;margin:0 2px 10px;"></div>
-    <div id="overdue-list-wrap"${overdueTab==='list'?'':' style="display:none;"'}><div class="card"><div class="table-scroll"><table class="table-compact" style="min-width:1050px;">
+    <div id="overdue-list-wrap"${overdueTab==='list'?'':' style="display:none;"'}><div class="card"><div class="table-scroll rep-frame"><table class="table-compact" style="min-width:1050px;">
       <thead><tr>${OVERDUE_COLUMNS.map(c=>c.th).join('')}</tr></thead>
       <tbody id="overdue-tbody"></tbody>
     </table></div>
@@ -3099,7 +3137,7 @@ function refreshCollections(){
     `<strong>${tot.cnt}</strong> ödəniş &nbsp;·&nbsp; Toplanmış: <strong>${fmtMoney(tot.paid)}</strong> &nbsp;·&nbsp; Geri qaytarma: <strong>${fmtMoney(tot.ret)}</strong> &nbsp;·&nbsp; Xalis: <strong>${fmtMoney(tot.net)}</strong>`
     +` &nbsp;·&nbsp; İlkin ödəniş / çatdırılma: <strong>${fmtMoney(itot.amt)}</strong> (${itot.cnt} müqavilə) &nbsp;·&nbsp; Cəmi daxil olan: <strong>${fmtMoney(tot.net+itot.amt)}</strong>`;
   if(coll.tab==='isummary'){
-    box.innerHTML=`<div class="card"><div class="table-scroll"><table class="table-compact" id="coll-table">
+    box.innerHTML=`<div class="card"><div class="table-scroll rep-frame"><table class="table-compact" id="coll-table">
       <thead><tr>${COLL_ILKIN_SUMMARY_COLUMNS.map(c=>c.th).join('')}</tr></thead><tbody>${isum.length
         ? isum.map(g=>`<tr>${COLL_ILKIN_SUMMARY_COLUMNS.map(c=>c.td(g)).join('')}</tr>`).join('')
           +`<tr class="total-row"><td>Cəmi</td><td class="num">${itot.cnt}</td><td class="num">${fmtMoney(itot.sale)}</td><td class="num">${fmtMoney(itot.amt)}</td></tr>`
@@ -3108,7 +3146,7 @@ function refreshCollections(){
   }
   if(coll.tab==='idetail'){
     const {pageRows, totalPages, total}=paginateArr(coll.ilkin,'report-collections',COLL_PAGE_SIZE);
-    box.innerHTML=`<div class="card"><div class="table-scroll"><table class="table-compact" id="coll-table" style="min-width:1000px;">
+    box.innerHTML=`<div class="card"><div class="table-scroll rep-frame"><table class="table-compact" id="coll-table" style="min-width:1000px;">
       <thead><tr>${COLL_ILKIN_DETAIL_COLUMNS.map(c=>c.th).join('')}</tr></thead><tbody>${pageRows.length
         ? pageRows.map(r=>`<tr>${COLL_ILKIN_DETAIL_COLUMNS.map(c=>c.td(r)).join('')}</tr>`).join('')
         : `<tr><td colspan="${COLL_ILKIN_DETAIL_COLUMNS.length}" class="empty" style="padding:40px;">Seçilmiş dövrdə ilkin ödəniş yoxdur</td></tr>`}</tbody></table></div>
@@ -3120,7 +3158,7 @@ function refreshCollections(){
       ? sum.map(g=>`<tr>${COLL_SUMMARY_COLUMNS.map(c=>c.td(g)).join('')}</tr>`).join('')
         +`<tr class="total-row"><td>Cəmi</td><td class="num">${tot.cnt}</td><td class="num">${fmtMoney(tot.paid)}</td><td class="num">${fmtMoney(tot.ret)}</td><td class="num">${fmtMoney(tot.net)}</td></tr>`
       : `<tr><td colspan="${COLL_SUMMARY_COLUMNS.length}" class="empty" style="padding:40px;">Seçilmiş dövrdə ödəniş yoxdur</td></tr>`;
-    box.innerHTML=`<div class="card"><div class="table-scroll"><table class="table-compact" id="coll-table">
+    box.innerHTML=`<div class="card"><div class="table-scroll rep-frame"><table class="table-compact" id="coll-table">
       <thead><tr>${COLL_SUMMARY_COLUMNS.map(c=>c.th).join('')}</tr></thead><tbody>${body}</tbody></table></div></div>`;
     return;
   }
@@ -3128,7 +3166,7 @@ function refreshCollections(){
   const body=pageRows.length
     ? pageRows.map(r=>`<tr>${COLL_DETAIL_COLUMNS.map(c=>c.td(r)).join('')}</tr>`).join('')
     : `<tr><td colspan="${COLL_DETAIL_COLUMNS.length}" class="empty" style="padding:40px;">Seçilmiş dövrdə ödəniş yoxdur</td></tr>`;
-  box.innerHTML=`<div class="card"><div class="table-scroll"><table class="table-compact" id="coll-table" style="min-width:900px;">
+  box.innerHTML=`<div class="card"><div class="table-scroll rep-frame"><table class="table-compact" id="coll-table" style="min-width:900px;">
     <thead><tr>${COLL_DETAIL_COLUMNS.map(c=>c.th).join('')}</tr></thead><tbody>${body}</tbody></table></div>
     <div id="pagination-report-collections" style="padding:0 14px 14px;">${paginationHtml('report-collections',totalPages,total)}</div></div>`;
 }
@@ -3334,7 +3372,7 @@ function renderReportContracts(){
     </div>
     ${reportDirtyHtml('contracts')}
     <div id="cs-summary" class="muted" style="font-size:13px;margin:0 2px 10px;"></div>
-    <div class="card"><div class="table-scroll"><table class="table-compact" style="min-width:1700px;">
+    <div class="card"><div class="table-scroll rep-frame"><table class="table-compact" style="min-width:1700px;">
       <thead><tr>${CS_COLUMNS.map(c=>c.th).join('')}${csHasActions()?'<th></th>':''}</tr></thead>
       <tbody id="cs-tbody"></tbody>
     </table></div>
@@ -3646,7 +3684,7 @@ function renderReportDebtorSales(){
     </div>
     ${reportDirtyHtml('debtor-sales')}
     <div id="ds-summary" class="muted" style="font-size:13px;margin:0 2px 10px;"></div>
-    <div class="card"><div class="table-scroll"><table class="table-compact" style="min-width:1400px;">
+    <div class="card"><div class="table-scroll rep-frame"><table class="table-compact" style="min-width:1400px;">
       <thead><tr>${DS_SCREEN_COLUMNS.map(c=>c.th).join('')}${csHasActions()?'<th></th>':''}</tr></thead>
       <tbody id="ds-tbody"></tbody>
     </table></div>
@@ -3775,16 +3813,7 @@ const MP_DETAIL_COLUMNS=[
   {th:'<th>Son<br>ödəniş</th>', xl:'Son ödəniş', type:'date', width:13, td:r=>`<td>${r.lastPay?fmtDate(r.lastPay):'—'}</td>`, val:r=>r.lastPay||null},
   {th:'<th>Məhkəmə</th>', xl:'Məhkəməlik', type:'text', width:11, td:r=>`<td>${r.court?'<span class="tag tag-red">Bəli</span>':''}</td>`, val:r=>r.court?'Bəli':''},
 ];
-// Ekran üçün yığcam elan (8 sütun, sabit en yoxdur — kiçik monitorda sığır); Excel əvvəlki kimi MP_DETAIL_COLUMNS-dan (bütün sütunlar ayrıca)
-const MP_DETAIL_SCREEN_COLUMNS=[
-  {th:'<th>№ / status</th>', td:r=>`<td style="white-space:nowrap;">${ctLinkHtml(r.id,r.nomre)}<div style="margin-top:3px;">${statusTagHtml(r.st)}${r.court?' <span class="tag tag-red" title="Məhkəmə qeydi var">Məhkəmə</span>':''}</div></td>`},
-  {th:'<th>Müştəri / telefon / ünvan</th>', td:r=>`<td>${esc(r.cust||'—')}${r.phone?`<div class="sub2">${esc(r.phone)}</div>`:''}${r.addr?`<div class="mp-addr" title="${esc(r.addr)}">${esc(r.addr)}</div>`:''}</td>`},
-  {th:'<th>Təhsilatçı</th>', td:r=>`<td class="muted">${esc(r.colName)}</td>`},
-  {th:'<th class="num">Aylıq taksit /<br>gecikən ay</th>', td:r=>`<td class="num">${fmtMoney(r.monthly)}${r.months?`<div class="sub2">${r.months} ay gecikmə</div>`:''}</td>`},
-  {th:'<th class="num">Plan</th>', td:r=>`<td class="num"><strong>${fmtMoney(r.plan)}</strong>${r.plan>0.009?`<div class="sub2" title="Keçmiş gecikmə + dövrün taksiti">gecikmə ${fmtMoney(r.arrears)} + dövr ${fmtMoney(r.cur)}</div>`:''}${r.why?`<div class="sub2 mp-why" style="font-family:inherit;">${esc(r.why)}</div>`:''}</td>`},
-  {th:'<th class="num">Yığılıb /<br>son ödəniş</th>', td:r=>`<td class="num">${fmtMoney(r.coll)}<div class="sub2">${r.lastPay?fmtDate(r.lastPay):'—'}</div></td>`},
-  {th:'<th class="num">Qalıq</th>', td:r=>`<td class="num"${r.rest>0.009?' style="color:var(--red);"':''}>${fmtMoney(r.rest)}</td>`},
-];
+const MP_DETAIL_SCREEN_COLUMNS=MP_DETAIL_COLUMNS.filter(c=>c.td);   // ekranda telefon müştəri xanasının içindədir
 function mpFilterDescription(f){
   f=f||mpR.applied||mpFilters;
   const out=[{l:'Dövr',v:mpR.period?planPeriodText(mpR.period):mpMonthLabel(mpR.month||undefined)}];
@@ -3829,16 +3858,16 @@ function refreshMp(){
       ? sum.map(g=>`<tr>${SC.map(c=>c.td(g)).join('')}</tr>`).join('')
         +`<tr class="total-row"><td>Cəmi</td><td class="num">${t.cnt}</td><td class="num">${fmtMoney(t.arrears)}</td><td class="num">${fmtMoney(t.cur)}</td><td class="num">${fmtMoney(t.plan)}</td><td class="num">${fmtMoney(t.coll)}</td><td class="num">${fmtMoney(t.rest)}</td>${mpNoPct()?'':mpPctTd(t.pct)}</tr>`
       : `<tr><td colspan="${SC.length}" class="empty" style="padding:40px;">Bu ay üçün plan yoxdur</td></tr>`;
-    box.innerHTML=`<div class="card"><div class="table-scroll"><table class="table-compact" id="mp-table">
+    box.innerHTML=`<div class="card"><div class="table-scroll rep-frame"><table class="table-compact" id="mp-table">
       <thead><tr>${SC.map(c=>c.th).join('')}</tr></thead><tbody>${body}</tbody></table></div></div>`;
     return;
   }
   const acts=csHasActions(), ncol=MP_DETAIL_SCREEN_COLUMNS.length+(acts?1:0);
   const {pageRows, totalPages, total}=paginateArr(rows,'report-monthly-plan',MP_PAGE_SIZE);
   const body=pageRows.length
-    ? pageRows.map(r=>`<tr>${MP_DETAIL_SCREEN_COLUMNS.map(c=>c.td(r)).join('')}${acts?`<td><div class="mp-acts">${dsActionsHtml(r)}</div></td>`:''}</tr>`).join('')
+    ? pageRows.map(r=>`<tr>${MP_DETAIL_SCREEN_COLUMNS.map(c=>c.td(r)).join('')}${acts?`<td style="white-space:nowrap;">${dsActionsHtml(r)}</td>`:''}</tr>`).join('')
     : `<tr><td colspan="${ncol}" class="empty" style="padding:40px;">Bu ay üçün plan yoxdur</td></tr>`;
-  box.innerHTML=`<div class="card"><div class="table-scroll"><table class="table-compact mp-det" id="mp-table">
+  box.innerHTML=`<div class="card"><div class="table-scroll rep-frame"><table class="table-compact" id="mp-table" style="min-width:1500px;">
     <thead><tr>${MP_DETAIL_SCREEN_COLUMNS.map(c=>c.th).join('')}${acts?'<th></th>':''}</tr></thead><tbody>${body}</tbody></table></div>
     <div id="pagination-report-monthly-plan" style="padding:0 14px 14px;">${paginationHtml('report-monthly-plan',totalPages,total)}</div></div>`;
 }
@@ -4039,7 +4068,7 @@ function refreshCl(){
   const cols=clScreenColumns(clTab);
   const {pageRows, totalPages, total}=paginateArr(rows,'calls',CL_PAGE_SIZE);
   const empty=clTab==='today'?'Bu gün zəng ediləcək müqavilə yoxdur':(clTab==='overdue'?'Şərtə uyğun müqavilə yoxdur':'Seçilmiş dövrdə zəng yoxdur');
-  box.innerHTML=`<div class="card"><div class="table-scroll"><table class="table-compact${clTab==='history'?' cl-hist':''}" id="cl-table"${clTab==='history'?'':` style="min-width:${clTab==='today'?1250:1400}px;"`}>
+  box.innerHTML=`<div class="card"><div class="table-scroll rep-frame"><table class="table-compact${clTab==='history'?' cl-hist':''}" id="cl-table"${clTab==='history'?'':` style="min-width:${clTab==='today'?1250:1400}px;"`}>
     <thead><tr>${cols.map(c=>c.th).join('')}</tr></thead>
     <tbody>${pageRows.length?pageRows.map(r=>`<tr class="clickable" data-action="cl-open" data-id="${r.cid}">${cols.map(c=>c.td(r)).join('')}</tr>`).join('')
       :`<tr><td colspan="${cols.length}" class="empty" style="padding:40px;">${empty}</td></tr>`}</tbody></table></div>
@@ -4306,7 +4335,7 @@ function refreshRc(){
   const sum=rcSummaryRows(rows), t=rcTotals(sum);
   sumEl.innerHTML=`${fmtDate(rcR.applied.from)} — ${fmtDate(rcR.applied.to)} &nbsp;·&nbsp; <strong>${t.cnt}</strong> zəng &nbsp;·&nbsp; vəd: <strong>${t.ved}</strong> (${fmtMoney(t.vedSum)}) — yerinə yetirilib ${t.kept}, pozulub ${t.broken}, gözlənilir ${t.pending} &nbsp;·&nbsp; icra: <strong>${rcPct(t.pct)}</strong>`;
   if(rcR.tab==='summary'){
-    box.innerHTML=`<div class="card"><div class="table-scroll"><table class="table-compact" id="rc-table">
+    box.innerHTML=`<div class="card"><div class="table-scroll rep-frame"><table class="table-compact" id="rc-table">
       <thead><tr>${RC_SUMMARY_COLUMNS.map(c=>c.th).join('')}</tr></thead><tbody>${sum.length
         ? sum.map(g=>`<tr>${RC_SUMMARY_COLUMNS.map(c=>c.td(g)).join('')}</tr>`).join('')
           +`<tr class="total-row"><td>Cəmi</td>${['cnt','contracts','talk','noTalk','ved'].map(k=>`<td class="num">${t[k]}</td>`).join('')}<td class="num">${fmtMoney(t.vedSum)}</td><td class="num">${t.kept}</td><td class="num">${t.broken}</td><td class="num">${t.pending}</td><td class="num">${rcPct(t.pct)}</td><td class="num">${fmtMoney(t.paid)}</td></tr>`
@@ -4315,7 +4344,7 @@ function refreshRc(){
   }
   const cols=CL_HISTORY_SCREEN;
   const {pageRows, totalPages, total}=paginateArr(rows,'report-calls',CL_PAGE_SIZE);
-  box.innerHTML=`<div class="card"><div class="table-scroll"><table class="table-compact cl-hist" id="rc-table">
+  box.innerHTML=`<div class="card"><div class="table-scroll rep-frame"><table class="table-compact cl-hist" id="rc-table">
     <thead><tr>${cols.map(c=>c.th).join('')}</tr></thead><tbody>${pageRows.length?pageRows.map(c=>`<tr>${cols.map(col=>col.td(c)).join('')}</tr>`).join('')
       :`<tr><td colspan="${cols.length}" class="empty" style="padding:40px;">Seçilmiş dövrdə zəng yoxdur</td></tr>`}</tbody></table></div>
     <div id="pagination-report-calls" style="padding:0 14px 14px;">${paginationHtml('report-calls',totalPages,total)}</div></div>`;
@@ -4427,7 +4456,7 @@ function refreshBc(){
     :`${fmtDate(bcR.since)} — bu gün bağlanan: <strong>${rows.length}</strong> müqavilə &nbsp;·&nbsp; cəmi satış: <strong>${fmtMoney(rows.reduce((a,r)=>a+r.sale,0))}</strong>`;
   const cols=BC_COLS[bcR.tab].filter(c=>c.th);
   const {pageRows, totalPages, total}=paginateArr(rows,'report-closing',50);
-  box.innerHTML=`<div class="card"><div class="table-scroll"><table class="table-compact" id="bc-table" style="min-width:1500px;">
+  box.innerHTML=`<div class="card"><div class="table-scroll rep-frame"><table class="table-compact" id="bc-table" style="min-width:1500px;">
     <thead><tr>${cols.map(c=>c.th).join('')}</tr></thead><tbody>${pageRows.length?pageRows.map(r=>`<tr>${cols.map(c=>c.td(r)).join('')}</tr>`).join('')
       :`<tr><td colspan="${cols.length}" class="empty" style="padding:40px;">Şərtə uyğun müqavilə yoxdur</td></tr>`}</tbody></table></div>
     <div id="pagination-report-closing" style="padding:0 14px 14px;">${paginationHtml('report-closing',totalPages,total)}</div></div>`;
@@ -4567,7 +4596,7 @@ function refreshDp(){
   const sum=dpSummaryRows(rows), t=dpTotals(sum);
   sumEl.innerHTML=`${fmtDate(dpR.applied.from)} — ${fmtDate(dpR.applied.to)} &nbsp;·&nbsp; <strong>${t.cnt}</strong> əməliyyat &nbsp;·&nbsp; Cəmi ödənilib: <strong>${fmtMoney(t.paid)}</strong> (əsas borc ${fmtMoney(t.odenis)} + faiz ${fmtMoney(t.faiz)})${t.artim?` &nbsp;·&nbsp; Borc artımı: <strong style="color:var(--red);">${fmtMoney(t.artim)}</strong>`:''}`;
   if(dpR.tab==='summary'){
-    box.innerHTML=`<div class="card"><div class="table-scroll"><table class="table-compact" id="dp-table">
+    box.innerHTML=`<div class="card"><div class="table-scroll rep-frame"><table class="table-compact" id="dp-table">
       <thead><tr>${DP_SUMMARY_COLUMNS.map(c=>c.th).join('')}</tr></thead><tbody>${sum.length
         ? sum.map(g=>`<tr>${DP_SUMMARY_COLUMNS.map(c=>c.td(g)).join('')}</tr>`).join('')
           +`<tr class="total-row"><td>Cəmi</td><td></td><td class="num">${t.cnt}</td><td class="num">${fmtMoney(t.odenis)}</td><td class="num">${fmtMoney(t.faiz)}</td><td class="num">${fmtMoney(t.paid)}</td><td class="num">${fmtMoney(t.artim)}</td></tr>`
@@ -4575,7 +4604,7 @@ function refreshDp(){
     return;
   }
   const {pageRows, totalPages, total}=paginateArr(rows,'report-debt-payments',DP_PAGE_SIZE);
-  box.innerHTML=`<div class="card"><div class="table-scroll"><table class="table-compact" id="dp-table">
+  box.innerHTML=`<div class="card"><div class="table-scroll rep-frame"><table class="table-compact" id="dp-table">
     <thead><tr>${DP_DETAIL_COLUMNS.map(c=>c.th).join('')}</tr></thead><tbody>${pageRows.length
       ? pageRows.map(r=>`<tr>${DP_DETAIL_COLUMNS.map(c=>c.td(r)).join('')}</tr>`).join('')
       : `<tr><td colspan="${DP_DETAIL_COLUMNS.length}" class="empty" style="padding:40px;">Seçilmiş dövrdə əməliyyat yoxdur</td></tr>`}</tbody></table></div>
@@ -4993,7 +5022,7 @@ function refreshSm(){
   sumEl.innerHTML=`<strong>${rows.length}</strong> SMS · göndərildi: <strong>${cnt('sent')}</strong> (${parts} hissə) · göndərilmədi: <strong style="color:var(--red);">${cnt('failed')}</strong> · keçildi: <strong>${cnt('skipped')}</strong>`;
   const rs=canExtra('sms-resend');
   const {pageRows, totalPages, total}=paginateArr(rows,'report-sms',SM_PAGE_SIZE);
-  box.innerHTML=`<div class="card"><div class="table-scroll"><table class="table-compact" id="sm-table" style="min-width:1300px;">
+  box.innerHTML=`<div class="card"><div class="table-scroll rep-frame"><table class="table-compact" id="sm-table" style="min-width:1300px;">
     <thead><tr>${SM_COLUMNS.map(c=>c.th).join('')}${rs?'<th></th>':''}</tr></thead><tbody>${pageRows.length
       ? pageRows.map(r=>`<tr data-sms="${r.id}">${SM_COLUMNS.map(c=>c.td(r)).join('')}${rs?`<td>${r.status==='failed'&&!r.resent?`<button class="btn btn-ghost btn-sm" data-action="sms-resend" data-id="${r.id}">Yenidən göndər</button>`:''}</td>`:''}</tr>`).join('')
       : `<tr><td colspan="${SM_COLUMNS.length+(rs?1:0)}" class="empty" style="padding:40px;">Seçilmiş dövrdə SMS yoxdur</td></tr>`}</tbody></table></div>
@@ -5089,7 +5118,7 @@ function refreshFs(){
   const cnt=k=>rows.filter(r=>r.status===k).length;
   sumEl.innerHTML=`<strong>${rows.length}</strong> satış · yoxlanılmayıb: <strong>${cnt('new')}</strong> · təsdiqlənib: <strong>${cnt('approved')}</strong> · rədd edilib: <strong>${cnt('rejected')}</strong>`;
   const {pageRows, totalPages, total}=paginateArr(rows,'field-sales-review',50);
-  box.innerHTML=`<div class="card"><div class="table-scroll"><table class="table-compact" id="fs-table" style="min-width:1200px;">
+  box.innerHTML=`<div class="card"><div class="table-scroll rep-frame"><table class="table-compact" id="fs-table" style="min-width:1200px;">
     <thead><tr>${FS_COLUMNS.map(c=>c.th).join('')}<th></th></tr></thead><tbody>${pageRows.length
       ? pageRows.map(r=>`<tr data-fs="${r.id}">${FS_COLUMNS.map(c=>c.td(r)).join('')}<td><button class="btn ${r.status==='new'?'btn-primary':'btn-ghost'} btn-sm" data-action="fs-open" data-id="${r.id}">${r.status==='new'&&can('field-sales-review',2)?'Yoxla':'Bax'}</button></td></tr>`).join('')
       : `<tr><td colspan="${FS_COLUMNS.length+1}" class="empty" style="padding:40px;">Satış tapılmadı</td></tr>`}</tbody></table></div>
@@ -5270,7 +5299,7 @@ function refreshSb(){
   if(sbR.progress){ box.innerHTML=sbProgressHtml(); return; }
   const {pageRows, totalPages, total}=paginateArr(rows,'sms-bulk',SB_PAGE_SIZE);
   const cols=SB_COLUMNS.filter(c=>c.td);
-  box.innerHTML=`<div class="card"><div class="table-scroll"><table class="table-compact" id="sb-table" style="min-width:1250px;">
+  box.innerHTML=`<div class="card"><div class="table-scroll rep-frame"><table class="table-compact" id="sb-table" style="min-width:1250px;">
     <thead><tr><th></th>${cols.map(c=>c.th).join('')}</tr></thead><tbody>${pageRows.length
       ? pageRows.map(r=>`<tr data-sb-row="${r.id}"><td><input type="checkbox" data-sb-sel="${r.id}"${sbR.sel.has(r.id)?' checked':''}${sbSelectable(r)?'':' disabled'}></td>${cols.map(c=>c.td(r)).join('')}</tr>`).join('')
       : `<tr><td colspan="${cols.length+1}" class="empty" style="padding:40px;">Filtrlərə uyğun alıcı yoxdur</td></tr>`}</tbody></table></div>
@@ -5414,7 +5443,7 @@ function refreshEn(){
   const tot=rows.reduce((a,r)=>a+(Number(r.amt)||0),0);
   sumEl.innerHTML=`${fmtDate(enR.applied.from)} — ${fmtDate(enR.applied.to)} &nbsp;·&nbsp; <strong>${rows.length}</strong> endirim &nbsp;·&nbsp; Cəmi: <strong>${fmtMoney(tot)}</strong>`;
   const {pageRows, totalPages, total}=paginateArr(rows,'report-discounts',EN_PAGE_SIZE);
-  box.innerHTML=`<div class="card"><div class="table-scroll"><table class="table-compact" id="en-table">
+  box.innerHTML=`<div class="card"><div class="table-scroll rep-frame"><table class="table-compact" id="en-table">
     <thead><tr>${EN_COLUMNS.map(c=>c.th).join('')}</tr></thead><tbody>${pageRows.length
       ? pageRows.map(r=>`<tr>${EN_COLUMNS.map(c=>c.td(r)).join('')}</tr>`).join('')
       : `<tr><td colspan="${EN_COLUMNS.length}" class="empty" style="padding:40px;">Seçilmiş dövrdə endirim yoxdur</td></tr>`}</tbody></table></div>

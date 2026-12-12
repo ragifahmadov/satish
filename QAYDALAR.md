@@ -325,7 +325,9 @@ Bu fayl brauzerdən açılmır (`.htaccess`). Yeni ekran/hesabat/skript əlavə 
      (applied) filtrlərlə, tab və səhifə saxlanır, formada dəyişdirilmiş amma «Axtar» basılmamış filtrlər də yerində qalır (xəbərdarlıq ilə).
      Yeni hesabat bu imkanı istəsə — `RW_REPORTS`-a əlavə olunur. Pəncərə açıq ikən altdakı hesabatın `renderScreen()` ilə yenidən çəkilməsi buraxılır.
    • Yalnız brauzer dəyişikliyidir: məlumat mövcud API-lərdən (api.php, calls-api.php) — əhatə, hüquq və log serverdə əvvəlki kimi.
-53. **Cari ay planı → Detallı: kiçik monitor** (`MP_DETAIL_SCREEN_COLUMNS`, `table.mp-det`): ekran cədvəlinin sabit eni yoxdur, 7 sütun + düymələr:
-   № / status (+ «Məhkəmə» nişanı) · Müştəri / telefon / ünvan (ünvan 2 sətir, üstünə gələndə tam) · Təhsilatçı · Aylıq taksit / gecikən ay ·
-   Plan (altında «gecikmə X + dövr Y» və planın qeydi) · Yığılıb / son ödəniş · Qalıq · «Müqavilə»/«Ödənişlər» alt-alta. ≤ 1180 px — kiçik şrift.
-   1366 və 1280 px-də yana sürüşmədən sığır. Excel dəyişmir (`MP_DETAIL_COLUMNS` — bütün sütunlar ayrıca). Yeni geniş cədvəllərdə də eyni üsul.
+53. **Hesabat cədvəllərinin çərçivəsi** (`.rep-frame`, `fitReportFrames`): hesabat nəticə cədvəlləri (Gecikmiş, Təhsilat, Müqavilə axtarışı,
+   Borclu satışlar, Cari ay planı, Təhsilatçılar üzrə, Borc ödənişləri, Zənglər, Hesabat: Zənglər, Bağlanan, Endirimlər, SMS-lər, Toplu SMS,
+   Sahə satışlarının yoxlanması) çərçivədədir: hündürlüyü ekranın qalan hissəsi qədər, sətirlər içində sürüşür — yana sürüşdürmə zolağı ekranın
+   aşağısında görünür (Shift + təkər ilə də); başlıq yuxarıda, 1-ci sütun (№/ad) solda sabit qalır. Təkər: çərçivə ekrana tam sığmayıbsa əvvəlcə
+   səhifə sürüşür, sonra sətirlər. Qısa cədvəldə daxili sürüşmə yoxdur. Sütunlar və en dəyişməyib (Detallı tabın yığcam variantı istifadəçi
+   tərəfindən rədd edildi). Yeni hesabat cədvəlində `class="table-scroll rep-frame"` yazılır.

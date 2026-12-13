@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/security.php';   // təhlükəsizlik köməkçiləri (QAYDALAR 57)
 // Səlahiyyətlər (ekran üzrə Baxış/Dəyişiklik/Silmə) və müqavilə ƏHATƏSİ (hansı satıcı/təhsilatçı/kuratorun
 // müqavilələrini görür). Bu fayl yalnız sabit və funksiya elan edir; db.php tərəfindən yüklənir.
 //
@@ -10,7 +11,8 @@
 
 // Struktur dəyişəndə artırın — db.php strukturu yenidən yoxlasın
 const SCOPE_SCHEMA_VERSION = 'scope-v7';   // v7: contracts.fieldSaleId, customers.fieldSaleId (sahə satışından yaranma)   // v6: contract_calls indeksləri   // v2: payments.odemeTarixi indeksi; v4: contracts.statusId, lookup_values.typeId indeksləri
-const USERS_SCHEMA_VERSION = 'users-v4';   // v3: users.collectorId (istifadəçi ↔ təhsilatçı bağlantısı); v4: users.salespersonId (mobil satış)
+const USERS_SCHEMA_VERSION = 'users-v5';   // v5: users.sessVer (şifrə dəyişəndə köhnə sessiyalar bitir)
+// köhnə:    // v3: users.collectorId (istifadəçi ↔ təhsilatçı bağlantısı); v4: users.salespersonId (mobil satış)
 
 /* ---------- reyestr ---------- */
 
@@ -498,7 +500,18 @@ function authz_scope_write_denied($pdo, $ctx, $col, $method, $id, $body) {
             }
             return '';
         }
-        return authz_contract_visible($pdo, $ctx, $id) ? '' : $outMsg;
+        if (!authz_contract_visible($pdo, $ctx, $id)) return $outMsg;
+        // 4b (QAYDALAR 57): satıcı dəyişirsə — yeni satıcı istifadəçinin əhatəsindəki satıcılardan olmalıdır
+        if ($method === 'PUT' && array_key_exists('salespersonId', $body)) {
+            $st = $pdo->prepare("SELECT salespersonId FROM contracts WHERE id = ?");
+            $st->execute([(string) $id]);
+            $cur = (string) $st->fetchColumn();
+            $sp = (string) ($body['salespersonId'] ?? '');
+            if ($sp !== $cur && !in_array($sp, $ctx['scope']['salespeople'] ?? [], true)) {
+                return 'Satıcını yalnız sizin əhatənizdəki satıcılardan birinə dəyişmək olar.';
+            }
+        }
+        return '';
     }
     if ($col === 'payments') {
         if ($method === 'POST') {

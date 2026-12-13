@@ -12,7 +12,7 @@ set_error_handler(function ($num, $str, $file, $line) { throw new ErrorException
 set_exception_handler(function ($e) {
     if (!headers_sent()) { header('Content-Type: application/json; charset=utf-8'); }
     http_response_code(500);
-    echo json_encode(['error' => 'Server xətası: ' . $e->getMessage() . ' (' . basename($e->getFile()) . ':' . $e->getLine() . ')']);
+    echo json_encode(['error' => function_exists('sec_public_error') ? sec_public_error($e) : 'Server xətası.']);   // detal yalnız server loguna/admin-ə (QAYDALAR 57)
     exit;
 });
 set_time_limit(0);

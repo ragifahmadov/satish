@@ -5,11 +5,14 @@ if (current_user()) { header('Location: index.php'); exit; }
 
 $error = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    if (sec_origin_denied() !== '') { http_response_code(403); $error = 'Sorğu rədd edildi: başqa saytdan göndərilib.'; }
+    else {
     $res = attempt_login($_POST['username'] ?? '', $_POST['password'] ?? '');
     if ($res['ok']) { header('Location: index.php'); exit; }
     $error = $res['error'];
-} elseif (!empty($_GET['err'])) {
-    $error = $_GET['err'];
+    }
+} elseif (!empty($_GET['err']) && in_array($_GET['err'], sec_login_messages(), true)) {
+    $error = $_GET['err'];   // yalnız sistemin öz mesajları (başqa mətn göstərilmir — QAYDALAR 57)
 }
 ?>
 <!DOCTYPE html>

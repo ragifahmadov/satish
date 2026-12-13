@@ -50,12 +50,21 @@ if (!password_verify($cur, (string) $row['passwordHash'])) {
 
 $pdo->beginTransaction();
 try {
-    $pdo->prepare("UPDATE users SET passwordHash = ? WHERE id = ?")->execute([password_hash($new, PASSWORD_DEFAULT), $row['id']]);
+    // sessVer+1: bu istifadəçinin DİGƏR açıq sessiyaları bitir (QAYDALAR 57); bu sessiya aşağıda yeni versiyanı alır
+    $pdo->prepare("UPDATE users SET passwordHash = ?, sessVer = sessVer + 1 WHERE id = ?")->execute([password_hash($new, PASSWORD_DEFAULT), $row['id']]);
     audit_insert($pdo, ['action' => 'USER_PASSWORD', 'summary' => 'Öz şifrəsini dəyişdi: ' . $row['username'],
         'entity' => 'users', 'entityId' => $row['id'], 'entityLabel' => $row['username']]);
     $pdo->commit();
 } catch (Throwable $e) {
     if ($pdo->inTransaction()) { $pdo->rollBack(); }
     throw $e;
+}
+$vs = $pdo->prepare("SELECT sessVer FROM users WHERE id = ?");
+$vs->execute([$row['id']]);
+start_session_safe();
+if (session_status() === PHP_SESSION_ACTIVE) {
+    @session_regenerate_id(true);
+    if (isset($_SESSION['user']) && is_array($_SESSION['user'])) { $_SESSION['user']['sv'] = (int) $vs->fetchColumn(); }
+    session_write_close();
 }
 echo json_encode(['ok' => true]);

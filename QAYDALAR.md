@@ -350,3 +350,16 @@ Bu fayl brauzerdən açılmır (`.htaccess`). Yeni ekran/hesabat/skript əlavə 
    • Siyahılar: «İşə qəbul», «İşdən çıxma» sütunları, filtr İşləyənlər (defolt) / İşdən çıxanlar / Hamısı; yeni seçim siyahılarında (müqavilə satıcısı,
      təyinat, ödəniş ekranı) işləməyənlər yoxdur (seçilmiş qalırsa — «(işdən çıxıb)»). Hesabat filtrlərində hamı qalır. Log: sahələr adla.
 56. **Cari ay planı → Detallı: müqavilə tarixi** — ekranda № ilə eyni xanada, altında (dd.mm.yyyy); Excel «Detallı» vərəqində ayrıca «Müqavilə tarixi» sütunu (real tarix, №-dən sonra).
+57. **Təhlükəsizlik** (`security.php`; `auth.php`, `login.php`, `admin.php`, `password-api.php`):
+   • Sessiya cookie-si HttpOnly + SameSite=Lax + (HTTPS-də) Secure, strict mode; girişdən sonra `session_regenerate_id`.
+   • Hərəkətsizlik: ofis 8 saat, bağlı təhsilatçı/satıcı 12 saat → sessiya bağlanır (`la` sessiyada, 5 dəqiqədə bir yenilənir).
+   • Şifrə dəyişəndə (özü və ya admin) `users.sessVer` artır → həmin istifadəçinin digər sessiyaları bitir; dəyişən sessiya qalır.
+   • Giriş limiti: istifadəçi adı VƏ YA IP üzrə 15 dəqiqədə 5 uğursuz cəhd → 15 dəqiqəlik blok (`login_throttle`); blok zamanı şifrə
+     yoxlanmır, cəhd sayılmır; loga yazılır; admin.php-də «Giriş bloku» nişanı və «Giriş blokunu aç».
+   • CSRF: GET olmayan hər sorğu (`require_login`, login formu) yalnız öz saytından — Sec-Fetch-Site / Origin / Referer; rədd → 403 +
+     ACCESS_DENIED logu. Fövqəladə halda Railway `CSRF_CHECK=off`. Yeni API — `require_login`/`require_admin` ilə (yoxlama avtomatikdir).
+   • Başlıqlar: X-Frame-Options DENY, nosniff, Referrer-Policy same-origin, Permissions-Policy, HSTS (HTTPS).
+   • Server xətası istifadəçiyə «Server xətası (kod XXXXXX)» — detal server logunda (Railway → Logs, kodla axtarılır) və yalnız admin-ə.
+   • login.php?err= yalnız sistemin öz mesajlarını göstərir. Koddakı defolt admin parolu silinib (`ADMIN_INIT_PASSWORD` — yalnız admin yoxdursa).
+   • Admin.php-də də şifrə ≥ 6 simvol. Əhatəli istifadəçi müqavilənin satıcısını yalnız öz əhatəsindəki satıcıya dəyişə bilər (4b).
+   • `migrate.php`, `fix-qrafik*.php` silinib.

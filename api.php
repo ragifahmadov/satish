@@ -11,7 +11,7 @@ set_error_handler(function ($num, $str, $file, $line) {
 });
 set_exception_handler(function ($e) {
     http_response_code(500);
-    echo json_encode(['error' => 'Server xətası: ' . $e->getMessage() . ' (' . basename($e->getFile()) . ':' . $e->getLine() . ')']);
+    echo json_encode(['error' => function_exists('sec_public_error') ? sec_public_error($e) : 'Server xətası.']);   // detal yalnız server loguna/admin-ə (QAYDALAR 57)
     exit;
 });
 
@@ -34,7 +34,7 @@ $schema = $SCHEMA[$col];
 try {
     $pdo = get_pdo();
 } catch (Throwable $e) {
-    fail(500, 'Verilənlər bazasına qoşulma xətası: ' . $e->getMessage() . '. config.php faylındaki məlumatları yoxlayın və MySQL-in işlək olduğuna əmin olun.');
+    fail(500, 'Verilənlər bazasına qoşulma xətası. ' . sec_public_error($e));
 }
 $tDb = microtime(true);
 
@@ -606,5 +606,5 @@ try {
             fail(405, 'Bu metod dəstəklənmir');
     }
 } catch (Throwable $e) {
-    fail(500, 'Verilənlər bazası xətası: ' . $e->getMessage());
+    fail(500, 'Verilənlər bazası xətası. ' . sec_public_error($e));
 }

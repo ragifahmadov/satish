@@ -3,6 +3,8 @@ require_once __DIR__ . '/auth.php';
 require_admin(false);
 $pdo = get_pdo();
 ensure_users_table($pdo);
+sec_throttle_ensure($pdo);
+$me0 = current_user();
 
 $message = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -13,6 +15,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $role = ($_POST['role'] ?? 'user') === 'admin' ? 'admin' : 'user';
         if ($username === '' || $password === '') {
             $message = 'İstifadəçi adı və şifrə boş ola bilməz.';
+        } elseif (mb_strlen($password) < 6) {
+            $message = 'Şifrə ən azı 6 simvol olmalıdır.';
         } else {
             $check = $pdo->prepare("SELECT id FROM users WHERE username=?");
             $check->execute([$username]);
@@ -47,9 +51,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $newPass = $_POST['new_password'] ?? '';
         if ($newPass === '') {
             $message = 'Yeni şifrə boş ola bilməz.';
+        } elseif (mb_strlen($newPass) < 6) {
+            $message = 'Şifrə ən azı 6 simvol olmalıdır.';
         } else {
-            $pdo->prepare("UPDATE users SET passwordHash=? WHERE id=?")->execute([password_hash($newPass, PASSWORD_DEFAULT), $id]);
-            $message = 'Şifrə yeniləndi.';
+            // sessVer+1: həmin istifadəçinin bütün açıq sessiyaları bitir (QAYDALAR 57)
+            $pdo->prepare("UPDATE users SET passwordHash=?, sessVer=sessVer+1 WHERE id=?")->execute([password_hash($newPass, PASSWORD_DEFAULT), $id]);
+            $message = 'Şifrə yeniləndi (istifadəçinin açıq sessiyaları bağlandı).';
+            if ($id === ($me0['id'] ?? '')) {   // admin öz şifrəsini dəyişdi — bu sessiya qalsın
+                $vs = $pdo->prepare("SELECT sessVer FROM users WHERE id=?"); $vs->execute([$id]);
+                start_session_safe();
+                if (session_status() === PHP_SESSION_ACTIVE) { @session_regenerate_id(true); $_SESSION['user']['sv'] = (int) $vs->fetchColumn(); session_write_close(); }
+            }
             // Şifrənin özü və ya hash-i loga YAZILMIR, yalnız dəyişmə faktı
             $tu = $pdo->prepare("SELECT username FROM users WHERE id=?");
             $tu->execute([$id]);
@@ -58,6 +70,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 audit_event($pdo, 'USER_PASSWORD', 'Şifrə dəyişdirildi: ' . $tname,
                     ['entity' => 'users', 'entityId' => $id, 'entityLabel' => $tname]);
             }
+        }
+    } elseif ($action === 'unlock_login') {   // giriş cəhdi limiti: bloku vaxtından əvvəl aç (QAYDALAR 57)
+        $tu = $pdo->prepare("SELECT username FROM users WHERE id=?");
+        $tu->execute([$_POST['id'] ?? '']);
+        $tname = $tu->fetchColumn();
+        if ($tname !== false) {
+            sec_throttle_ensure($pdo);
+            sec_throttle_clear($pdo, $tname);
+            $message = 'Giriş bloku açıldı: ' . $tname . ' (IP üzrə blok varsa, o, vaxtı bitəndə açılır).';
+            audit_event($pdo, 'USER_UNBLOCK', 'Giriş cəhdi bloku açıldı: ' . $tname, ['entity' => 'users', 'entityId' => $_POST['id'], 'entityLabel' => $tname]);
         }
     } elseif ($action === 'delete') {
         $id = $_POST['id'] ?? '';
@@ -134,9 +156,19 @@ $me = current_user();
         <tr>
           <td><?= htmlspecialchars($u['username']) ?></td>
           <td><?= $u['role'] === 'admin' ? 'Admin' : 'İstifadəçi' ?></td>
-          <td><span class="tag <?= $u['blocked'] ? 'tag-blocked' : 'tag-active' ?>"><?= $u['blocked'] ? 'Bloklanıb' : 'Aktiv' ?></span></td>
+          <td><span class="tag <?= $u['blocked'] ? 'tag-blocked' : 'tag-active' ?>"><?= $u['blocked'] ? 'Bloklanıb' : 'Aktiv' ?></span>
+            <?php $tw = sec_throttle_wait($pdo, $u['username'], ''); if ($tw > 0): ?>
+              <div style="margin-top:4px;"><span class="tag tag-blocked" title="Çox sayda uğursuz giriş cəhdi">Giriş bloku: <?= (int) $tw ?> dəq.</span></div>
+            <?php endif; ?></td>
           <td>
             <div class="row-actions">
+              <?php if ($tw > 0): ?>
+                <form method="post">
+                  <input type="hidden" name="action" value="unlock_login">
+                  <input type="hidden" name="id" value="<?= htmlspecialchars($u['id']) ?>">
+                  <button type="submit" class="ghost">Giriş blokunu aç</button>
+                </form>
+              <?php endif; ?>
               <?php if ($u['username'] !== 'admin'): ?>
                 <form method="post">
                   <input type="hidden" name="action" value="toggle_block">
@@ -152,7 +184,7 @@ $me = current_user();
               <form method="post" class="pwform">
                 <input type="hidden" name="action" value="change_password">
                 <input type="hidden" name="id" value="<?= htmlspecialchars($u['id']) ?>">
-                <input type="text" name="new_password" placeholder="yeni şifrə">
+                <input type="password" name="new_password" placeholder="yeni şifrə" autocomplete="new-password" minlength="6">
                 <button type="submit" class="ghost">Şifrəni dəyiş</button>
               </form>
             </div>

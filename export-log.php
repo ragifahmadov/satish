@@ -30,7 +30,6 @@ $REPORTS = [
     'overdue' => ['Gecikmiş müqavilələr', 'report-overdue'],
     'collections' => ['Təhsilat hesabatı', 'report-collections'],
     'contracts' => ['Müqavilə axtarışı', 'report-contracts'],
-    'collector-reports' => ['Təhsilatçı hesabatları', 'collector-reports'],
     'debtor-sales' => ['Borclu müştərilərə satışlar', 'report-debtor-sales'],
     'monthly-plan' => ['Cari ay təhsilat planı', 'report-monthly-plan'],
     'company-debts' => ['Şirkətin borcları', 'company-debts'],
@@ -43,7 +42,7 @@ $REPORTS = [
     'field-sales' => ['Sahə satışları', 'field-sales-review'],
     'sms-bulk' => ['Toplu SMS — alıcılar', 'sms-bulk'],
     'sales-import' => ['Aylıq satış idxalı — yoxlama', 'sales-import'],   // fayl sales-import-api.php-də yaradılır (logu orada strikt yazılır)
-    'collector-plan' => ['Təhsilatçılar üzrə (cari ay)', 'collector-reports'],
+    'collector-plan' => ['Təhsilatçılar üzrə plan', 'report-collector-plan'],
 ];
 
 $in = json_decode(file_get_contents('php://input'), true);

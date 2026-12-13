@@ -74,7 +74,7 @@ function si_db_data($pdo) {
     return [
         'nomreler' => $nom,
         'customers' => $pdo->query("SELECT id, soyad, ad, ataAdi, finKod FROM customers")->fetchAll(),
-        'salespeople' => $pdo->query("SELECT id, soyad, ad FROM salespeople ORDER BY soyad, ad")->fetchAll(),
+        'salespeople' => $pdo->query("SELECT id, soyad, ad, isdenCixmaTarixi FROM salespeople ORDER BY soyad, ad")->fetchAll(),
         'aliases' => $aliases,
     ];
 }

@@ -193,6 +193,8 @@ function si_resolve_sellers(array $values, array $salespeople, array $aliases) {
 function si_analyze(array $rows, array $db, array $opts) {
     $today = $opts['today'] ?? gmdate('Y-m-d');
     $aliases = array_merge($db['aliases'] ?? [], $opts['sellerMap'] ?? []);
+    $spLeft = [];   // işdən çıxmış satıcılar: id => çıxma tarixi (QAYDALAR 55)
+    foreach ($db['salespeople'] ?? [] as $s) if (!empty($s['isdenCixmaTarixi'])) $spLeft[$s['id']] = substr((string) $s['isdenCixmaTarixi'], 0, 10);
 
     // --- satıcılar ---
     $sellerValues = [];
@@ -311,6 +313,10 @@ function si_analyze(array $rows, array $db, array $opts) {
         elseif ($sl === null || $sl['id'] === '') $E[] = 'Satıcı tanınmadı: «' . $it['satici'] . '» — yuxarıdakı cədvəldə seçin.';
         $it['sellerId'] = ($sl && $sl['id'] !== '' && $sl['id'] !== '-') ? $sl['id'] : '';
         if ($sl && $sl['id'] === '-') $W[] = 'Satıcısız yazılacaq.';
+        if ($it['sellerId'] !== '' && isset($spLeft[$it['sellerId']]) && (string) $it['tarix'] !== '' && (string) $it['tarix'] > $spLeft[$it['sellerId']]) {   // QAYDALAR 55
+            $p = explode('-', $spLeft[$it['sellerId']]);
+            $E[] = 'Satıcı ' . $p[2] . '.' . $p[1] . '.' . $p[0] . ' tarixində işdən çıxıb — müqavilə tarixi ondan sonradır.';
+        }
         unset($E, $W);
     }
     unset($it);

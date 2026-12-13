@@ -20,7 +20,6 @@ function perm_screens() {
         'salespeople' => 'Satıcılar',
         'collectors' => 'Təhsilatçılar',
         'curators' => 'Kuratorlar',
-        'collector-reports' => 'Təhsilatçı hesabatları',
         'lookups' => 'Köməkçi məlumatlar',
         'company-debts' => 'Şirkətin borcları',
         'customers' => 'Müştərilər',
@@ -42,6 +41,7 @@ function perm_screens() {
         'report-calls' => 'Hesabat: Zənglər',
         'report-closing' => 'Hesabat: Bağlanan müqavilələr',
         'report-discounts' => 'Hesabat: Endirimlər',
+        'report-collector-plan' => 'Hesabat: Təhsilatçılar üzrə plan',
         'sales-import' => 'Aylıq satış idxalı',
         'periods' => 'Hesabat ayları (ayın bağlanması)',
         'sms-templates' => 'SMS şablonları',
@@ -79,8 +79,8 @@ function perm_screen_needs() {
         'salespeople' => ['salespeople' => 'full'],
         'collectors' => ['collectors' => 'full'],
         'curators' => ['curators' => 'full'],
-        // Təhsilatçı hesabatları müqaviləyə bağlı deyil — əhatə tətbiq olunmur (bütün təhsilatçıların hesabatları), yalnız ekran hüququ
-        'collector-reports' => ['collector_reports' => 'full', 'collectors' => 'ref'],
+        // «Təhsilatçı hesabatları» ekranı LƏĞV EDİLİB (QAYDALAR 54): ekran açarı yoxdur — collector_reports cədvəli bazada qalır,
+        // adi istifadəçi oxuya/yaza bilməz (yalnız admin, API ilə); köhnə saxlanmış 'collector-reports' hüququ nəzərə alınmır.
         // Köməkçi məlumatlar (tiplər və dəyərlər) — müqaviləyə bağlı deyil, əhatə yoxdur
         'lookups' => ['lookup_types' => 'full', 'lookup_values' => 'full'],
         // Şirkətin borcları — müqaviləyə bağlı deyil, əhatə yoxdur
@@ -115,6 +115,8 @@ function perm_screen_needs() {
         'report-closing' => ['salespeople' => 'ref', 'collectors' => 'ref', 'lookup_types' => 'ref', 'lookup_values' => 'ref'],
         // Endirimlər: sətirlər report-api.php-dən; burada yalnız ad/status siyahıları
         'report-discounts' => ['collectors' => 'ref', 'lookup_types' => 'ref', 'lookup_values' => 'ref'],
+        // Təhsilatçılar üzrə plan: sətirlər report-api.php-dən (təhsilatçı id + cəmlər); burada yalnız adlar
+        'report-collector-plan' => ['collectors' => 'ref'],
         // Aylıq satış idxalı: ayrıca səhifə (sales-import.php + sales-import-api.php) öz API-si ilə işləyir — ümumi siyahılara ehtiyac yoxdur.
         // Baxış = faylı yoxlamaq; Dəyişiklik = idxal etmək (api.php-dən keçmir: yazma və log sales-import-api.php-dədir)
         'sales-import' => [],
@@ -220,6 +222,10 @@ function authz_build_ctx($sessionUser, $row) {
         $salespersonId = $sRaw;
         if ($collectorId === null) $scope = ['mode' => 'selected', 'salespeople' => [$salespersonId], 'collectors' => [], 'curators' => []];
     }
+    // İşdən çıxmış təhsilatçı/satıcıya bağlı istifadəçi: mobil ekranlar bağlanır (QAYDALAR 55); əhatə məcburi qalır
+    $linkedLeft = ($collectorId !== null || $salespersonId !== null) ? person_linked_left($collectorId, $salespersonId) : [];
+    if (isset($linkedLeft['collector'])) $screens['collector-mobile'] = 0;
+    if (isset($linkedLeft['salesperson'])) $screens['sales-mobile'] = 0;
     return [
         'id' => $sessionUser['id'] ?? ($row['id'] ?? null),
         'username' => $row['username'] ?? ($sessionUser['username'] ?? ''),
@@ -230,6 +236,7 @@ function authz_build_ctx($sessionUser, $row) {
         'scope' => ['salespeople' => $scope['salespeople'], 'collectors' => $scope['collectors'], 'curators' => $scope['curators']],
         'collectorId' => $collectorId,
         'salespersonId' => $salespersonId,
+        'linkedLeft' => $linkedLeft,
     ];
 }
 
@@ -437,7 +444,7 @@ function authz_write_needs($col, $method, $body) {
         }
         return $needs;
     }
-    if ($col === 'collector_reports') { $needs[] = ['screen' => 'collector-reports', 'level' => $lvl]; return $needs; }
+    if ($col === 'collector_reports') { $needs[] = ['screen' => 'collector-reports', 'level' => $lvl]; return $needs; }   // ekran ləğv edilib — yalnız admin (QAYDALAR 54)
     if ($col === 'lookup_types' || $col === 'lookup_values') { $needs[] = ['screen' => 'lookups', 'level' => $lvl]; return $needs; }
     if ($col === 'company_debts' || $col === 'company_debt_ops') { $needs[] = ['screen' => 'company-debts', 'level' => $lvl]; return $needs; }
     if ($col === 'contract_calls') { $needs[] = ['screen' => 'calls', 'level' => $lvl]; return $needs; }
@@ -740,3 +747,118 @@ require_once __DIR__ . '/periods.php';
 require_once __DIR__ . '/sms.php';   // SMS (SmileSMS): şablon, qadağa, göndərmə, log (QAYDALAR 42)   // hesabat ayları, ayın bağlanması və kilid (QAYDALAR 40)
 require_once __DIR__ . '/field_sales.php';   // Satış (mobil): sahə satışları, vəsiqə şəkli, satış SMS-i (QAYDALAR 44)
 require_once __DIR__ . '/closing.php';   // «Bağlanan müqavilələr» hesabatının qaydaları   // zənglər (ofis əməkdaşının müştəriyə zəngləri)
+
+/* ---------- İşə qəbul / işdən çıxma tarixi: satıcı, təhsilatçı, kurator (QAYDALAR 55) ----------
+   İşləyir = çıxma tarixi boşdur VƏ YA yoxlanan gün ≤ çıxma tarixi (çıxma günü hələ işləyir; gələcək tarix olar).
+   • Tarixlər: YYYY-MM-DD; çıxma ≥ qəbul.
+   • Müqavilə: satıcı müqavilə tarixində işdən çıxıbsa — 400; YENİ/DƏYİŞƏN təhsilatçı/kurator təyinatının başlanğıcında şəxs işdən
+     çıxıbsa — 400 (köhnə, dəyişməyən təyinatlara toxunulmur). Qəbul tarixindən əvvəlki tarix — yalnız brauzerdə xəbərdarlıq.
+   • İstifadə olunan şəxsi silmək olmaz (409) — işdən çıxma tarixi yazılır.
+   • Bağlı istifadəçi: təhsilatçısı/satıcısı işdən çıxıbsa (bu gün > çıxma) mobil ekran hüququ sıfırlanır. */
+const PERSON_COLS = ['salespeople' => 'Satıcı', 'collectors' => 'Təhsilatçı', 'curators' => 'Kurator'];
+function person_iso_ok($d) {
+    if (!is_string($d) || !preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $d, $m)) return false;
+    return checkdate((int) $m[2], (int) $m[3], (int) $m[1]);
+}
+function person_fmt($iso) { $p = explode('-', (string) $iso); return count($p) === 3 ? $p[2] . '.' . $p[1] . '.' . $p[0] : (string) $iso; }
+// $body — göndərilən sahələr; $old — köhnə sətir (redaktədə). Qaytarır: [xəta, düzəldilmiş body]
+function person_dates_prepare(array $body, $old) {
+    foreach (['iseQebulTarixi', 'isdenCixmaTarixi'] as $f) {
+        if (!array_key_exists($f, $body)) continue;
+        $v = trim((string) ($body[$f] ?? ''));
+        if ($v === '') { $body[$f] = null; continue; }
+        if (!person_iso_ok($v)) return [($f === 'iseQebulTarixi' ? 'İşə qəbul' : 'İşdən çıxma') . ' tarixi düzgün deyil.', $body];
+        $body[$f] = $v;
+    }
+    $q = array_key_exists('iseQebulTarixi', $body) ? $body['iseQebulTarixi'] : ($old['iseQebulTarixi'] ?? null);
+    $c = array_key_exists('isdenCixmaTarixi', $body) ? $body['isdenCixmaTarixi'] : ($old['isdenCixmaTarixi'] ?? null);
+    if ($q && $c && $c < $q) return ['İşdən çıxma tarixi işə qəbul tarixindən əvvəl ola bilməz.', $body];
+    return ['', $body];
+}
+// Şəxs $date günü işləmirsə (işdən çıxıb) — xəta mətni, işləyirsə ''
+function person_left_msg(PDO $pdo, $col, $id, $date, $what) {
+    if ($id === null || $id === '' || !isset(PERSON_COLS[$col]) || !person_iso_ok((string) $date)) return '';
+    $st = $pdo->prepare("SELECT soyad, ad, isdenCixmaTarixi FROM `$col` WHERE id = ?");
+    $st->execute([(string) $id]);
+    $r = $st->fetch();
+    if (!$r || empty($r['isdenCixmaTarixi'])) return '';
+    $c = substr((string) $r['isdenCixmaTarixi'], 0, 10);
+    if ((string) $date <= $c) return '';
+    return PERSON_COLS[$col] . ' ' . trim($r['soyad'] . ' ' . $r['ad']) . ' ' . person_fmt($c) . ' tarixində işdən çıxıb — ' . $what . ' (' . person_fmt($date) . ') ondan sonradır.';
+}
+function person_assign_key($a, $idKey) {
+    return (string) ($a[$idKey] ?? '') . '|' . (string) ($a['baslama'] ?? '');
+}
+// Müqavilə yazısı: $new — yeni vəziyyət (köhnə + göndərilən), $old — köhnə (yenidə null)
+function person_contract_check(PDO $pdo, array $new, $old) {
+    $tarix = (string) ($new['tarix'] ?? '');
+    if (!$old || (string) ($new['salespersonId'] ?? '') !== (string) ($old['salespersonId'] ?? '') || $tarix !== (string) ($old['tarix'] ?? '')) {
+        $why = person_left_msg($pdo, 'salespeople', $new['salespersonId'] ?? '', $tarix, 'müqavilə tarixi');
+        if ($why !== '') return $why;
+    }
+    foreach ([['tehsilatciTeyinatlari', 'collectorId', 'collectors'], ['kuratorTeyinatlari', 'curatorId', 'curators']] as [$f, $idKey, $col]) {
+        $list = $new[$f] ?? [];
+        if (is_string($list)) $list = json_decode($list, true);
+        if (!is_array($list)) continue;
+        $had = [];
+        $oldList = $old[$f] ?? [];
+        if (is_string($oldList)) $oldList = json_decode($oldList, true);
+        foreach ((array) $oldList as $a) if (is_array($a)) $had[person_assign_key($a, $idKey)] = true;
+        foreach ($list as $a) {
+            if (!is_array($a) || isset($had[person_assign_key($a, $idKey)])) continue;   // köhnə təyinat — toxunulmur
+            $why = person_left_msg($pdo, $col, $a[$idKey] ?? '', (string) ($a['baslama'] ?? ''), 'təyinatın başlanğıcı');
+            if ($why !== '') return $why;
+        }
+    }
+    return '';
+}
+// İstifadə olunan şəxsi silmək olmaz: istinadların siyahısı (boşdursa — silinə bilər)
+function person_refs(PDO $pdo, $col, $id) {
+    $id = (string) $id;
+    $like = '%"' . str_replace(['%', '_'], ['\%', '\_'], $id) . '"%';
+    $q = [
+        'salespeople' => [['müqavilə', "SELECT COUNT(*) FROM contracts WHERE salespersonId = ?", $id], ['istifadəçi', "SELECT COUNT(*) FROM users WHERE salespersonId = ?", $id],
+                          ['sahə satışı', "SELECT COUNT(*) FROM field_sales WHERE salespersonId = ?", $id]],
+        'collectors' => [['müqavilə (təyinat)', "SELECT COUNT(*) FROM contracts WHERE currentCollectorId = ? OR tehsilatciTeyinatlari LIKE ?", [$id, $like]],
+                         ['ödəniş', "SELECT COUNT(*) FROM payments WHERE collectorId = ?", $id], ['istifadəçi', "SELECT COUNT(*) FROM users WHERE collectorId = ?", $id],
+                         ['təhsilatçı hesabatı', "SELECT COUNT(*) FROM collector_reports WHERE collectorId = ?", $id]],
+        'curators' => [['müqavilə (təyinat)', "SELECT COUNT(*) FROM contracts WHERE currentCuratorId = ? OR kuratorTeyinatlari LIKE ?", [$id, $like]]],
+    ][$col] ?? [];
+    $out = [];
+    foreach ($q as [$label, $sql, $p]) {
+        try { $st = $pdo->prepare($sql); $st->execute(is_array($p) ? $p : [$p]); $n = (int) $st->fetchColumn(); }
+        catch (Throwable $e) { $n = 0; }   // cədvəl hələ yaranmayıb
+        if ($n > 0) $out[] = $n . ' ' . $label;
+    }
+    return $out;
+}
+function person_delete_denied(PDO $pdo, $col, $id) {
+    if (!isset(PERSON_COLS[$col])) return '';
+    $refs = person_refs($pdo, $col, $id);
+    if (!$refs) return '';
+    return PERSON_COLS[$col] . ' istifadə olunur (' . implode(', ', $refs) . ') — silmək olmaz. Bunun əvəzinə «İşdən çıxma tarixi» yazın.';
+}
+// Təhsilatçının/kuratorun hazırkı açıq (Bağlı olmayan) müqavilələrinin sayı — çıxma tarixi yazılanda xəbərdarlıq üçün
+function person_open_contracts(PDO $pdo, $col, $id) {
+    $c = ['collectors' => 'currentCollectorId', 'curators' => 'currentCuratorId'][$col] ?? null;
+    if ($c === null) return 0;
+    $st = $pdo->prepare("SELECT COUNT(*) FROM contracts c LEFT JOIN lookup_values v ON v.id = c.statusId WHERE c.`$c` = ? AND (v.kod IS NULL OR v.kod <> 'bagli')");
+    $st->execute([(string) $id]);
+    return (int) $st->fetchColumn();
+}
+// Bağlı istifadəçinin təhsilatçısı/satıcısı bu gün işləmirsə — mobil ekran hüququ sıfırlanır (authz_build_ctx çağırır)
+function person_linked_left($collectorId, $salespersonId) {
+    $out = [];
+    try {
+        $pdo = get_pdo();
+        $today = baku_today();
+        foreach ([['collectors', $collectorId, 'collector'], ['salespeople', $salespersonId, 'salesperson']] as [$col, $id, $k]) {
+            if (!$id) continue;
+            $st = $pdo->prepare("SELECT isdenCixmaTarixi FROM `$col` WHERE id = ?");
+            $st->execute([(string) $id]);
+            $c = substr((string) $st->fetchColumn(), 0, 10);
+            if ($c !== '' && $today > $c) $out[$k] = $c;
+        }
+    } catch (Throwable $e) { error_log('person_linked_left: ' . $e->getMessage()); }
+    return $out;
+}

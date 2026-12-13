@@ -38,7 +38,7 @@ $REPORT_SCREENS = [
     'closing' => 'report-closing',
     'discounts' => 'report-discounts',
     'sms' => 'report-sms',
-    'collector-plan' => 'collector-reports',   // Təhsilatçı hesabatları → «Təhsilatçılar üzrə» tabı
+    'collector-plan' => 'report-collector-plan',   // Hesabat: Təhsilatçılar üzrə plan (əvvəl «Təhsilatçı hesabatları» ekranının tabı idi)
 ];
 
 $report = (string) ($_GET['report'] ?? '');
@@ -529,18 +529,17 @@ if ($report === 'monthly-plan') {
     exit;
 }
 
-/* ---------- Təhsilatçılar üzrə (Təhsilatçı hesabatları ekranının tabı) ----------
-   Dövr — Cari ay planı ilə eyni seçim (mp_period: hesabat ayı və ya interval). Hüquq: «Təhsilatçı hesabatları» → Baxış. Təhsilatçı üzrə:
-     Keçmişdən qalan borc / Cari ayda yığmalı / Cəmi plan — Cari ay planı hesabatının qaydası (mp_contract_plans; əhatə + Bağlı xaric;
-       müqavilənin hazırkı təhsilatçısı);
-     Yığılıb — tarixi dövrə düşən gündəlik hesabatlarda «Təhsilat məbləği» cəmi (collector_reports — əhatəsiz, əvvəlki kimi);
-     Xərclər — dövrün benzin + digər xərcləri. Faizləri brauzer hesablayır. */
+/* ---------- Hesabat: Təhsilatçılar üzrə plan (QAYDALAR 54; əvvəl «Təhsilatçı hesabatları» ekranının tabı idi) ----------
+   Dövr — Cari ay planı ilə eyni seçim (mp_period: hesabat ayı və ya interval). Hüquq: «Hesabat: Təhsilatçılar üzrə plan» → Baxış. Təhsilatçı üzrə:
+     Keçmişdən qalan borc / Cari ayda yığmalı / Cəmi plan — Cari ay planı hesabatının qaydası (mp_contract_plans; əhatə; müqavilənin hazırkı təhsilatçısı);
+     Yığılıb — Cari ay planının «Yığılıb»-ı: dövrdə müqaviləyə daxil olan real ödənişlər (endirim/geri qaytarma xaric), müqavilənin
+       HAZIRKI təhsilatçısına (gündəlik əl hesabatları — collector_reports — artıq istifadə olunmur). Faizləri brauzer hesablayır. */
 if ($report === 'collector-plan') {
     $today = baku_today();
     $per = mp_period($pdo);
     $by = [];
     $get = function ($col) use (&$by) {
-        if (!isset($by[$col])) $by[$col] = ['col' => $col, 'arrears' => 0.0, 'cur' => 0.0, 'plan' => 0.0, 'contracts' => 0, 'coll' => 0.0, 'exp' => 0.0, 'reports' => 0];
+        if (!isset($by[$col])) $by[$col] = ['col' => $col, 'arrears' => 0.0, 'cur' => 0.0, 'plan' => 0.0, 'contracts' => 0, 'coll' => 0.0];
         return $col;
     };
     foreach (mp_contract_plans($pdo, $ctx, '', $per['from'], $per['to']) as $r) {
@@ -550,20 +549,12 @@ if ($report === 'collector-plan') {
         $by[$k]['arrears'] += $r['_arrears'];
         $by[$k]['cur'] += $r['_plan'] - $r['_arrears'];
         $by[$k]['plan'] += $r['_plan'];
+        $by[$k]['coll'] += $r['_coll'];
         $by[$k]['contracts']++;
-    }
-    $st = $pdo->prepare("SELECT collectorId, SUM(tehsilatMeblegi) AS t, SUM(benzinXerci) AS b, SUM(digerXerc) AS d, COUNT(*) AS n
-        FROM collector_reports WHERE tarix >= :ms AND tarix <= :td GROUP BY collectorId");
-    $st->execute([':ms' => $per['from'], ':td' => $per['to']]);
-    foreach ($st->fetchAll() as $r) {
-        $k = $get((string) ($r['collectorId'] ?? ''));
-        $by[$k]['coll'] += (float) $r['t'];
-        $by[$k]['exp'] += (float) $r['b'] + (float) $r['d'];
-        $by[$k]['reports'] += (int) $r['n'];
     }
     $rows = [];
     foreach ($by as $x) {
-        foreach (['arrears', 'cur', 'plan', 'coll', 'exp'] as $f) { $x[$f] = round($x[$f], 2); }
+        foreach (['arrears', 'cur', 'plan', 'coll'] as $f) { $x[$f] = round($x[$f], 2); }
         $rows[] = $x;
     }
     header('Server-Timing: total;dur=' . round((microtime(true) - $t0) * 1000, 1));

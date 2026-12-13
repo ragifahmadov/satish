@@ -6,18 +6,21 @@ $SCHEMA = [
         ['vesiqeSeriya', 'string'], ['vesiqeNomre', 'string'], ['finKod', 'string'],
         ['qeydiyyatUnvani', 'string'], ['faktikiUnvan', 'string'],
         ['elaqeNomre1', 'string'], ['elaqeNomre2', 'string'], ['qeyd', 'text'],
+        ['iseQebulTarixi', 'date'], ['isdenCixmaTarixi', 'date'],   // QAYDALAR 55
     ],
     'collectors' => [
         ['kod', 'string'], ['soyad', 'string'], ['ad', 'string'], ['ataAdi', 'string'],
         ['vesiqeSeriya', 'string'], ['vesiqeNomre', 'string'], ['finKod', 'string'],
         ['qeydiyyatUnvani', 'string'], ['faktikiUnvan', 'string'],
         ['elaqeNomre1', 'string'], ['elaqeNomre2', 'string'], ['qeyd', 'text'],
+        ['iseQebulTarixi', 'date'], ['isdenCixmaTarixi', 'date'],   // QAYDALAR 55
     ],
     'curators' => [
         ['kod', 'string'], ['soyad', 'string'], ['ad', 'string'], ['ataAdi', 'string'],
         ['vesiqeSeriya', 'string'], ['vesiqeNomre', 'string'], ['finKod', 'string'],
         ['qeydiyyatUnvani', 'string'], ['faktikiUnvan', 'string'],
         ['elaqeNomre1', 'string'], ['elaqeNomre2', 'string'], ['qeyd', 'text'],
+        ['iseQebulTarixi', 'date'], ['isdenCixmaTarixi', 'date'],   // QAYDALAR 55
     ],
     'customers' => [
         ['kod', 'string'], ['soyad', 'string'], ['ad', 'string'], ['ataAdi', 'string'], ['dogumTarixi', 'date'],

@@ -275,6 +275,18 @@ try {
                 [$err, $body] = collector_report_prepare($pdo, $body, null, null);
                 if ($err !== '') { fail(400, $err); }
             }
+            if (isset(PERSON_COLS[$col])) {   // işə qəbul / işdən çıxma tarixi (QAYDALAR 55)
+                [$err, $body] = person_dates_prepare($body, null);
+                if ($err !== '') { fail(400, $err); }
+            }
+            if ($col === 'contracts') {   // satıcı müqavilə tarixində, təhsilatçı/kurator təyinatın başlanğıcında işləməlidir
+                $why = person_contract_check($pdo, $body, null);
+                if ($why !== '') { fail(400, $why); }
+            }
+            if ($reassignTo !== null) {
+                $why = person_left_msg($pdo, 'collectors', $reassignTo, baku_today(), 'təyinat tarixi');
+                if ($why !== '') { fail(400, $why); }
+            }
             if ($col === 'lookup_types' || $col === 'lookup_values') {
                 [$err, $body] = lookup_prepare($pdo, $col, $body, null);
                 if ($err !== '') { fail(400, $err); }
@@ -499,6 +511,16 @@ try {
                     fail(404, 'Qeyd tapılmadı');
                 }
                 $oldOut = row_out($oldRow, $schema);
+                // işə qəbul / işdən çıxma (QAYDALAR 55): köhnə vəziyyət FOR UPDATE ilə oxunandan sonra yoxlanır
+                if (isset(PERSON_COLS[$col])) {
+                    [$err, $_b] = person_dates_prepare($body, $oldOut);
+                    if ($err !== '') { $pdo->rollBack(); fail(400, $err); }
+                    foreach (['iseQebulTarixi', 'isdenCixmaTarixi'] as $_f) { if (array_key_exists($_f, $_b)) $params[":$_f"] = cast_in($_b[$_f], 'date'); }
+                }
+                if ($col === 'contracts') {
+                    $why = person_contract_check($pdo, array_merge($oldOut, $body), $oldOut);
+                    if ($why !== '') { $pdo->rollBack(); fail(400, $why); }
+                }
 
                 if (!empty($sets)) {
                     $pdo->prepare("UPDATE `$col` SET " . implode(',', $sets) . " WHERE id = :id")->execute($params);
@@ -525,6 +547,10 @@ try {
             }
             if ($stChanged !== null) { $newOut['_contract'] = api_contract_for_client($stChanged); }
             if (($col === 'contracts' || $col === 'customers') && !empty($oldRow['fieldSaleId'])) { $newOut['_fs'] = 1; }
+            // işdən çıxma tarixi yazılıb/dəyişib: təhsilatçının/kuratorun açıq müqavilələri — brauzer xəbərdarlıq göstərir (yazı dayanmır)
+            if (($col === 'collectors' || $col === 'curators') && !empty($newOut['isdenCixmaTarixi']) && ($newOut['isdenCixmaTarixi'] ?? null) !== ($oldOut['isdenCixmaTarixi'] ?? null)) {
+                $newOut['_openContracts'] = person_open_contracts($pdo, $col, $id);
+            }
             json_out($newOut);
             break;
 
@@ -541,6 +567,10 @@ try {
                 if ($why !== '') { fail(400, $why); }
             }
             if ($col === 'contracts' && contract_is_closed($pdo, $id)) { fail(409, CONTRACT_CLOSED_MSG); }
+            if (isset(PERSON_COLS[$col])) {   // istifadə olunan satıcı/təhsilatçı/kurator silinmir — işdən çıxma tarixi yazılır (QAYDALAR 55)
+                $why = person_delete_denied($pdo, $col, $id);
+                if ($why !== '') { fail(409, $why); }
+            }
             if ($col === 'company_debts' || $col === 'company_debt_ops') {
                 $why = cd_delete_denied($pdo, $col, $id);
                 if ($why !== '') { fail(400, $why); }

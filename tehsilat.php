@@ -63,7 +63,7 @@ header('Content-Type: text/html; charset=utf-8');
 <body>
 <header><div><span class="who">Təhsilat</span><b id="me"><?= htmlspecialchars($u['username'] ?? '') ?></b></div><div style="display:flex;gap:8px;"><?php if (!empty($u['salespersonId']) && authz_can($u, 'sales-mobile', 1)): ?><a href="satis.php" id="to-sales">Satış</a><?php endif; ?><a href="sifre.php">Şifrə</a><a href="logout.php">Çıxış</a></div></header>
 <?php if (!$canView): ?>
-  <main><div class="err">Bu ekrana girişiniz yoxdur. Admin ilə əlaqə saxlayın.</div></main>
+  <main><div class="err"><?php if (!empty($u['linkedLeft']['collector'])): ?>Təhsilatçı kimi işdən çıxma tarixiniz (<?= htmlspecialchars(person_fmt($u['linkedLeft']['collector'])) ?>) keçib — mobil ekran bağlanıb. Admin ilə əlaqə saxlayın.<?php else: ?>Bu ekrana girişiniz yoxdur. Admin ilə əlaqə saxlayın.<?php endif; ?></div></main>
 </body></html>
 <?php exit; endif; ?>
 <nav class="tabs"><button id="tab-pay" class="on" data-tab="pay">Ödəniş qəbulu</button><button id="tab-mine" data-tab="mine">Mənim ödənişlərim</button></nav>

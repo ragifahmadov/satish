@@ -109,6 +109,7 @@ function audit_field_label($col, $field) {
         'vesiqeSeriya' => 'Vəsiqə seriyası', 'vesiqeNomre' => 'Vəsiqə nömrəsi', 'finKod' => 'FİN',
         'qeydiyyatUnvani' => 'Qeydiyyat ünvanı', 'faktikiUnvan' => 'Faktiki ünvan',
         'elaqeNomre1' => 'Əlaqə nömrəsi 1', 'elaqeNomre2' => 'Əlaqə nömrəsi 2', 'qeyd' => 'Qeyd',
+        'iseQebulTarixi' => 'İşə qəbul tarixi', 'isdenCixmaTarixi' => 'İşdən çıxma tarixi',   // QAYDALAR 55
         'nomre' => 'Müqavilə №', 'tarix' => 'Tarix', 'customerId' => 'Müştəri', 'salespersonId' => 'Satıcı',
         'meblag' => 'Satış məbləği', 'ilkinOdenis' => 'İlkin ödəniş', 'muddet' => 'Müddət (ay)',
         'tehsilatciTeyinatlari' => 'Təhsilatçı təyinatları', 'kuratorTeyinatlari' => 'Kurator təyinatları',

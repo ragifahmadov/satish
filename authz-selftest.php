@@ -155,12 +155,20 @@ t('Müqavilə axtarışı: hüquq açarı və filtr siyahıları (adlar)', authz
 t('Qrafik üzrə keçmiş aylar (brauzerlə eyni qayda)', schedule_due_count('2026-01-15', 10, '2026-03-01') === 2 && schedule_due_count('2026-01-15', 10, '2026-01-31') === 0 && schedule_due_count('2026-01-15', 10, '2026-02-28') === 1 && schedule_due_count('2025-12-31', 3, '2027-01-01') === 3 && schedule_due_count('', 10, '2026-01-01') === 0
     && schedule_due_count('2026-01-25', 10, '2026-02-28') === 0 && schedule_due_count('2026-01-25', 10, '2026-03-01') === 1 && schedule_grace_start('2026-09-25') === '2026-11-04');   // 40 gün güzəşt: 25.01 → 1-ci taksit mart
 
-$crV = mk(['collector-reports' => 1]); $crE = mk(['collector-reports' => 2]); $crD = mk(['collector-reports' => 3]);
-t('Təhsilatçı hesabatları: Baxış oxuyur (tam), yaza bilmir; Dəyişiklik yazır, silə bilmir; Silmə silir',
-    authz_read_tier($crV, 'collector_reports') === 'full' && authz_write_denied($crV, 'collector_reports', 'POST', []) !== ''
-    && authz_write_denied($crE, 'collector_reports', 'POST', []) === '' && authz_write_denied($crE, 'collector_reports', 'DELETE', []) !== ''
-    && authz_write_denied($crD, 'collector_reports', 'DELETE', []) === '' && authz_read_tier(mk(['collectors' => 3]), 'collector_reports') === null);
-t('Təhsilatçı hesabatlarına əhatə tətbiq olunmur (əhatəli istifadəçi də yaza bilir)', authz_scope_write_denied(null, mk(['collector-reports' => 2], [], 'selected', []), 'collector_reports', 'POST', null, []) === '');
+$crOld = mk(['collector-reports' => 3]);   // köhnə saxlanmış hüquq — ekran ləğv edilib (QAYDALAR 54)
+t('«Təhsilatçı hesabatları» ekranı ləğv edilib: reyestrdə yoxdur, köhnə hüquqla oxumaq/yazmaq olmaz',
+    !isset(perm_screens()['collector-reports']) && authz_read_tier($crOld, 'collector_reports') === null
+    && authz_write_denied($crOld, 'collector_reports', 'POST', []) !== '' && authz_write_denied($crOld, 'collector_reports', 'DELETE', []) !== '');
+t('İşə qəbul / işdən çıxma (QAYDALAR 55): çıxma < qəbul rədd, səhv tarix rədd, boş → null, düzgün qəbul',
+    person_dates_prepare(['iseQebulTarixi' => '2026-05-10', 'isdenCixmaTarixi' => '2026-05-01'], null)[0] !== ''
+    && person_dates_prepare(['isdenCixmaTarixi' => '2026-02-30'], null)[0] !== ''
+    && person_dates_prepare(['isdenCixmaTarixi' => ''], ['iseQebulTarixi' => '2026-01-01'])[1]['isdenCixmaTarixi'] === null
+    && person_dates_prepare(['isdenCixmaTarixi' => '2026-05-10'], ['iseQebulTarixi' => '2026-05-10'])[0] === '');
+t('İşə qəbul / işdən çıxma: sahələr satıcı, təhsilatçı və kuratorda var',
+    (function () { global $SCHEMA; foreach (['salespeople', 'collectors', 'curators'] as $c) { $n = array_column($SCHEMA[$c], 0); if (!in_array('iseQebulTarixi', $n, true) || !in_array('isdenCixmaTarixi', $n, true)) return false; } return true; })());
+t('Hesabat «Təhsilatçılar üzrə plan»: hüquq açarı; yalnız təhsilatçı adları (müqavilə/ödəniş/gündəlik hesabat siyahısı yox)',
+    authz_can(mk(['report-collector-plan' => 1]), 'report-collector-plan', 1) && authz_read_tier(mk(['report-collector-plan' => 1]), 'collectors') === 'ref'
+    && authz_read_tier(mk(['report-collector-plan' => 1]), 'contracts') === null && authz_read_tier(mk(['report-collector-plan' => 1]), 'collector_reports') === null);
 
 t('Borclu müştərilərə satışlar: hüquq açarı; yalnız satıcı/təhsilatçı adları (müqavilə/ödəniş siyahısı yox)', authz_can(mk(['report-debtor-sales' => 1]), 'report-debtor-sales', 1) && authz_read_tier(mk(['report-debtor-sales' => 1]), 'salespeople') === 'ref' && authz_read_tier(mk(['report-debtor-sales' => 1]), 'contracts') === null && authz_read_tier(mk(['report-debtor-sales' => 1]), 'payments') === null);
 t('Cari ay təhsilat planı: hüquq açarı; yalnız təhsilatçı adları (müqavilə/ödəniş siyahısı yox)', authz_can(mk(['report-monthly-plan' => 1]), 'report-monthly-plan', 1) && authz_read_tier(mk(['report-monthly-plan' => 1]), 'collectors') === 'ref' && authz_read_tier(mk(['report-monthly-plan' => 1]), 'contracts') === null && authz_read_tier(mk(['report-monthly-plan' => 1]), 'payments') === null);

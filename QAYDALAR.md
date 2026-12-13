@@ -331,3 +331,21 @@ Bu fayl brauzerdən açılmır (`.htaccess`). Yeni ekran/hesabat/skript əlavə 
    aşağısında görünür (Shift + təkər ilə də); başlıq yuxarıda, 1-ci sütun (№/ad) solda sabit qalır. Təkər: çərçivə ekrana tam sığmayıbsa əvvəlcə
    səhifə sürüşür, sonra sətirlər. Qısa cədvəldə daxili sürüşmə yoxdur. Sütunlar və en dəyişməyib (Detallı tabın yığcam variantı istifadəçi
    tərəfindən rədd edildi). Yeni hesabat cədvəlində `class="table-scroll rep-frame"` yazılır.
+54. **«Təhsilatçı hesabatları» ekranı LƏĞV EDİLİB** (istifadəçi qərarı 2026-12-12): menyu, ekran açarı `collector-reports`, export «Təhsilatçı hesabatları»
+   yoxdur (`perm_screens`-də yoxdur — köhnə saxlanmış hüquq nəzərə alınmır; adi istifadəçi `collector_reports`-u oxuya/yaza bilmir, 403).
+   Cədvəl `collector_reports` və köhnə qeydlər bazada QALIR ($SCHEMA, `collector_report_prepare`, log etiketləri — yalnız admin API ilə).
+   Onun 3-cü tabı ayrıca hesabata köçdü: **Hesabatlar → «Təhsilatçılar üzrə plan»** (ekran `report-collector-plan`, hüquq «Hesabat: Təhsilatçılar üzrə plan»,
+   report-api `collector-plan`, export `collector-plan`): dövr seçimi (41), plan sütunları əvvəlki kimi; **Yığılıb = Cari ay planının «Yığılıb»-ı**
+   (dövrün real ödənişləri, endirim/geri qaytarma xaric, müqavilənin hazırkı təhsilatçısına — `mp_contract_plans` `_coll`); «Xərclər» sütunu yoxdur;
+   əhatə tətbiq olunur; bağlı təhsilatçı 403; «Axtar» qaydası (açılanda nəticə yoxdur). Yeni hüquq defolt 0 — admin verməlidir.
+55. **İşə qəbul / işdən çıxma tarixi — satıcı, təhsilatçı, kurator** (`$SCHEMA`: `iseQebulTarixi`, `isdenCixmaTarixi`; server `permissions.php` → `person_*`).
+   İşləyir = çıxma tarixi boşdur və ya gün ≤ çıxma tarixi (çıxma günü hələ işləyir; gələcək tarix olar). Server: tarix formatı, çıxma ≥ qəbul (400).
+   • Müqavilə (yeni və ya satıcı/tarix dəyişəndə): satıcı müqavilə tarixində işləməlidir (400). Qəbul tarixindən əvvəlki müqavilə — yalnız brauzerdə xəbərdarlıq.
+   • Təhsilatçı/kurator: YENİ və ya DƏYİŞƏN təyinatın başlanğıcında işləməlidir (400; Təhsilatçı/Kurator dəyişikliyi, müqavilə forması, ödəniş ekranında
+     təhsilatçı dəyişikliyi). Köhnə, dəyişməyən təyinatlar yoxlanmır. Hazırkı təhsilatçısı işdən çıxmış müqaviləyə ödəniş qəbul olunur.
+   • Çıxma tarixi yazılanda açıq (Bağlı olmayan) müqavilələri varsa — yazı dayanmır, cavabda `_openContracts`, brauzer xəbərdarlıq + «Təhsilatçı/Kurator
+     dəyişikliyi» ekranına keçid təklifi (istifadəçi qərarı a).
+   • Satış idxalı: çıxmadan sonrakı tarixli sətir — xəta. Bağlı istifadəçi: təhsilatçısı/satıcısı işdən çıxıbsa (bu gün > çıxma) mobil ekran hüququ sıfırlanır.
+   • İstifadə olunan satıcı/təhsilatçı/kuratoru silmək olmaz (409, istinadların sayı ilə) — çıxma tarixi yazılır. İstifadə olunmayan silinir.
+   • Siyahılar: «İşə qəbul», «İşdən çıxma» sütunları, filtr İşləyənlər (defolt) / İşdən çıxanlar / Hamısı; yeni seçim siyahılarında (müqavilə satıcısı,
+     təyinat, ödəniş ekranı) işləməyənlər yoxdur (seçilmiş qalırsa — «(işdən çıxıb)»). Hesabat filtrlərində hamı qalır. Log: sahələr adla.

@@ -359,14 +359,13 @@ const SCREENS=[
     {id:'payments',label:'Ödənişlər',icon:'payment'},
     {id:'debt-inquiry',label:'Müştəri borc sorğusu',icon:'inquiry'},
     {id:'calls',label:'Zənglər',icon:'phone'},
-    {id:'collector-reports',label:'Təhsilatçı hesabatları',icon:'collector'},
     {id:'collector-mobile',label:'Təhsilat (mobil)',icon:'payment',href:'tehsilat.php'}]},   // ayrıca səhifə (tehsilat.php)
   {group:'assign',label:'Təyinatlar',icon:'reassign',children:[
     {id:'reassign',label:'Təhsilatçı dəyişikliyi',icon:'reassign'},
     {id:'reassign-curator',label:'Kurator dəyişikliyi',icon:'reassign'}]},
   {group:'reports',id:'reports',label:'Hesabatlar',icon:'reports',children:[
     {id:'report-overdue',label:'Gecikmiş müqavilələr'},{id:'report-collections',label:'Təhsilat hesabatı'},{id:'report-contracts',label:'Müqavilə axtarışı'},
-    {id:'report-debtor-sales',label:'Borclu müştərilərə satışlar'},{id:'report-monthly-plan',label:'Cari ay təhsilat planı'},{id:'report-debt-payments',label:'Borc ödənişləri'},{id:'report-calls',label:'Zənglər'},{id:'report-closing',label:'Bağlanan müqavilələr'},{id:'report-discounts',label:'Endirimlər'},{id:'report-sms',label:'SMS-lər'}]},
+    {id:'report-debtor-sales',label:'Borclu müştərilərə satışlar'},{id:'report-monthly-plan',label:'Cari ay təhsilat planı'},{id:'report-debt-payments',label:'Borc ödənişləri'},{id:'report-calls',label:'Zənglər'},{id:'report-closing',label:'Bağlanan müqavilələr'},{id:'report-discounts',label:'Endirimlər'},{id:'report-sms',label:'SMS-lər'},{id:'report-collector-plan',label:'Təhsilatçılar üzrə plan'}]},
   {group:'catalog',label:'Məlumat kitabçası',icon:'sales',children:[
     {id:'salespeople',label:'Satıcılar',icon:'sales'},
     {id:'collectors',label:'Təhsilatçılar',icon:'collector'},
@@ -385,7 +384,7 @@ let me={username:'',role:'user',screens:{},extras:{},scopeMode:'selected'};
 const SCREEN_PERM={reassign:'reassign-collector'};              // brauzer ekran adı → hüquq açarı (fərqli olanlar)
 const ADMIN_ONLY_SCREENS=['audit-log','user-access'];
 const OPEN_SCREENS=['change-password'];   // hər daxil olmuş istifadəçiyə açıq (hüquq tələb olunmur; server: password-api.php yalnız öz hesabı)
-const REPORT_SCREENS=['report-overdue','report-collections','report-contracts','report-debtor-sales','report-monthly-plan','report-debt-payments','report-calls','report-closing','report-discounts','report-sms'];   // "Hesabatlar" menyusunun alt ekranları (hər birinin öz hüququ var)
+const REPORT_SCREENS=['report-overdue','report-collections','report-contracts','report-debtor-sales','report-monthly-plan','report-debt-payments','report-calls','report-closing','report-discounts','report-sms','report-collector-plan'];   // "Hesabatlar" menyusunun alt ekranları (hər birinin öz hüququ var)
 function isAdmin(){ return me.role==='admin'; }
 function permKey(id){ return SCREEN_PERM[id]||id; }
 function can(id, level){ if(isAdmin()) return true; return (me.screens[permKey(id)]||0)>=level; }   // 1 baxış, 2 dəyişiklik, 3 silmə
@@ -397,7 +396,7 @@ function screenAllowed(id){
   return can(id,1);
 }
 function pickInitialScreen(){
-  const order=['dashboard','contracts','customers','payments','debt-inquiry','calls','reports','salespeople','collectors','curators','collector-reports','reassign','reassign-curator','lookups','company-debts'];
+  const order=['dashboard','contracts','customers','payments','debt-inquiry','calls','reports','salespeople','collectors','curators','reassign','reassign-curator','lookups','company-debts'];
   return order.find(screenAllowed)||null;
 }
 
@@ -607,7 +606,7 @@ const SCREEN_DEPS={
   salespeople:['salespeople'],
   collectors:['collectors'],
   curators:['curators'],
-  'collector-reports':['periods','collector_reports','collectors'],
+  'report-collector-plan':['collectors'],
   lookups:['lookup_types','lookup_values'],
   'company-debts':['company_debts','company_debt_ops'],
   customers:['customers'],
@@ -704,7 +703,7 @@ async function renderScreen(){
     case 'salespeople': return renderSimpleList('salespeople');
     case 'collectors': return renderSimpleList('collectors');
     case 'curators': return renderSimpleList('curators');
-    case 'collector-reports': return renderCollectorReports();
+    case 'report-collector-plan': return renderReportCollectorPlan();
     case 'lookups': return renderLookups();
     case 'company-debts': return renderCompanyDebts();
     case 'customers': return renderCustomers();
@@ -825,7 +824,7 @@ const SIMPLE_META={
   curators:{title:'Kuratorlar',singular:'kurator',col:'curators'},
 };
 const PAGE_SIZE=5; // siyahı ekranları ilkin açılanda 5 sətir göstərir
-const pageNum={salespeople:1,collectors:1,curators:1,customers:1,contracts:1,'report-overdue':1,'report-collections':1,'report-contracts':1,'report-debtor-sales':1,'report-monthly-plan':1,'report-debt-payments':1,'calls':1,'report-calls':1,'report-closing':1,'report-discounts':1,'report-sms':1,'field-sales-review':1,'sms-bulk':1,'collector-reports':1,'collector-reports-f':1,'audit-log':1};
+const pageNum={salespeople:1,collectors:1,curators:1,customers:1,contracts:1,'report-overdue':1,'report-collections':1,'report-contracts':1,'report-debtor-sales':1,'report-monthly-plan':1,'report-debt-payments':1,'calls':1,'report-calls':1,'report-closing':1,'report-discounts':1,'report-sms':1,'field-sales-review':1,'sms-bulk':1,'audit-log':1};
 function paginateArr(array, key, size){
   size=size||PAGE_SIZE;
   const total=array.length;
@@ -845,17 +844,36 @@ function paginationHtml(key, totalPages, total){
   </div>`;
 }
 
+/* İşə qəbul / işdən çıxma (QAYDALAR 55): işləyir = çıxma tarixi boşdur və ya gün ≤ çıxma tarixi (çıxma günü hələ işləyir) */
+function personActiveOn(p, iso){ return !!p && (!p.isdenCixmaTarixi || !iso || iso<=p.isdenCixmaTarixi); }
+function personLeft(p){ return !!p && !!p.isdenCixmaTarixi && bakuDateIso()>p.isdenCixmaTarixi; }
+function personLeftTag(p){ return personLeft(p)?' <span class="tag tag-red" title="İşdən çıxma: '+fmtDate(p.isdenCixmaTarixi)+'">işdən çıxıb</span>':''; }
+// Yeni seçim üçün siyahı: həmin gün işləməyənlər çıxarılır (artıq seçilmiş olan qalır, «(işdən çıxıb)» qeydi ilə)
+function personOptionsHtml(list, selectedId, iso){
+  return list.slice().sort((a,b)=>fullName(a).localeCompare(fullName(b),'az')).filter(p=>personActiveOn(p,iso) || p.id===selectedId)
+    .map(p=>`<option value="${p.id}"${p.id===selectedId?' selected':''}>${esc(fullName(p))}${personActiveOn(p,iso)?'':' (işdən çıxıb)'}</option>`).join('');
+}
+const simpleStatus={salespeople:'active', collectors:'active', curators:'active'};   // siyahı filtri: İşləyənlər (defolt) / İşdən çıxanlar / Hamısı
+function simpleRowsFor(key, q){
+  const st=simpleStatus[key]||'active';
+  return state[key].filter(p=>(st==='all' || (st==='left')===personLeft(p)) && (!q || (p.kod+p.soyad+p.ad+p.ataAdi+(p.finKod||'')+(p.elaqeNomre1||'')).toLowerCase().includes(q)));
+}
 function renderSimpleList(key, filter){
   const meta=SIMPLE_META[key];
   const q=(filter||'').toLowerCase();
-  const rows=state[key].filter(p=>!q || (p.kod+p.soyad+p.ad+p.ataAdi+(p.finKod||'')+(p.elaqeNomre1||'')).toLowerCase().includes(q));
+  const rows=simpleRowsFor(key, q);
+  const nLeft=state[key].filter(personLeft).length;
   const {pageRows, totalPages, total}=paginateArr(rows, key);
   setContent(`
     <div class="topbar"><div><h1>${meta.title}</h1><div class="sub">${state[key].length} qeyd</div></div>
       ${can(key,2)?`<button class="btn btn-primary" data-action="add-${key}">${ICONS.plus}&nbsp; Yeni ${meta.singular}</button>`:''}</div>
-    <div class="toolbar"><input class="searchbox" type="search" id="search-${key}" placeholder="Axtar…" value="${esc(filter||'')}"></div>
+    <div class="toolbar" style="display:flex;gap:10px;align-items:center;"><input class="searchbox" type="search" id="search-${key}" placeholder="Axtar…" value="${esc(filter||'')}">
+      <select id="simple-status" data-key="${key}" style="max-width:220px;" title="Vəziyyət">
+        <option value="active"${simpleStatus[key]==='active'?' selected':''}>İşləyənlər</option>
+        <option value="left"${simpleStatus[key]==='left'?' selected':''}>İşdən çıxanlar${nLeft?' ('+nLeft+')':''}</option>
+        <option value="all"${simpleStatus[key]==='all'?' selected':''}>Hamısı</option></select></div>
     <div class="card"><div class="table-scroll"><table>
-      <thead><tr><th>Kod</th><th>Soyad</th><th>Ad</th><th>Ata adı</th><th>Vəsiqə seriyası</th><th>Vəsiqə nömrəsi</th><th>FIN</th><th>Qeydiyyat ünvanı</th><th>Faktiki ünvan</th><th>Əlaqə nömrə 1</th><th>Əlaqə nömrə 2</th><th>Qeyd</th><th></th></tr></thead>
+      <thead><tr><th>Kod</th><th>Soyad</th><th>Ad</th><th>Ata adı</th><th>Vəsiqə seriyası</th><th>Vəsiqə nömrəsi</th><th>FIN</th><th>Qeydiyyat ünvanı</th><th>Faktiki ünvan</th><th>Əlaqə nömrə 1</th><th>Əlaqə nömrə 2</th><th>İşə qəbul</th><th>İşdən çıxma</th><th>Qeyd</th><th></th></tr></thead>
       <tbody id="tbody-${key}">${renderSimpleRows(key, pageRows)}</tbody>
     </table></div>
     <div id="pagination-${key}">${paginationHtml(key, totalPages, total)}</div>
@@ -863,7 +881,7 @@ function renderSimpleList(key, filter){
   `);
 }
 function renderSimpleRows(key, rows){
-  if(!rows.length) return `<tr><td colspan="13" class="empty">Nəticə tapılmadı</td></tr>`;
+  if(!rows.length) return `<tr><td colspan="15" class="empty">Nəticə tapılmadı</td></tr>`;
   return rows.map(p=>`<tr>
     <td class="muted">${esc(p.kod||'—')}</td>
     <td>${esc(p.soyad||'—')}</td>
@@ -876,6 +894,8 @@ function renderSimpleRows(key, rows){
     <td class="muted">${esc(p.faktikiUnvan||'—')}</td>
     <td>${esc(p.elaqeNomre1||'—')}</td>
     <td>${esc(p.elaqeNomre2||'—')}</td>
+    <td class="muted">${p.iseQebulTarixi?fmtDate(p.iseQebulTarixi):'—'}</td>
+    <td style="white-space:nowrap;">${p.isdenCixmaTarixi?fmtDate(p.isdenCixmaTarixi)+personLeftTag(p):'—'}</td>
     <td class="muted">${esc(p.qeyd||'—')}</td>
     <td><div class="rowactions">
       ${can(key,2)?`<button class="iconbtn" data-action="edit-${key}" data-id="${p.id}" title="Redaktə et">${ICONS.edit}</button>`:''}
@@ -923,6 +943,11 @@ function openSimpleForm(key, id){
           <div class="field-err" data-err-for="elaqeNomre2"></div>
         </div>
       </div>
+      <div class="grid2">
+        <div class="field"><label>İşə qəbul tarixi</label><input type="date" name="iseQebulTarixi" value="${esc(rec?.iseQebulTarixi||'')}"></div>
+        <div class="field"><label>İşdən çıxma tarixi</label><input type="date" name="isdenCixmaTarixi" value="${esc(rec?.isdenCixmaTarixi||'')}">
+          <div class="field-err" data-err-for="isdenCixmaTarixi"></div></div>
+      </div>
       <div class="field"><label>Qeyd</label><textarea name="qeyd" rows="2">${esc(rec?.qeyd||'')}</textarea></div>
       <div class="modal-actions">
         <button type="button" class="btn btn-ghost" data-action="close-modal">Ləğv et</button>
@@ -941,6 +966,7 @@ async function submitSimpleForm(form){
     vesiqeSeriya:fd.get('vesiqeSeriya')||'', vesiqeNomre:fd.get('vesiqeNomre')||'',
     finKod:fd.get('finKod')||'', qeydiyyatUnvani:fd.get('qeydiyyatUnvani')||'', faktikiUnvan:fd.get('faktikiUnvan')||'',
     elaqeNomre1:fd.get('elaqeNomre1')||'', elaqeNomre2:fd.get('elaqeNomre2')||'', qeyd:fd.get('qeyd')||'',
+    iseQebulTarixi:fd.get('iseQebulTarixi')||'', isdenCixmaTarixi:fd.get('isdenCixmaTarixi')||'',
   };
   let ok=true;
   if(data.finKod.length!==7){ setFieldError(form,'finKod','Fini tam daxil edin'); ok=false; }
@@ -948,11 +974,20 @@ async function submitSimpleForm(form){
   if(!id && isDuplicate(state[key],'kod',data.kod,id)){ setFieldError(form,'kod','Daxil etdiyiniz kod təkrarlanır'); ok=false; }
   if(data.elaqeNomre1.length!==9){ setFieldError(form,'elaqeNomre1','Əlaqə nömrəsini tam daxil edin'); ok=false; }
   if(data.elaqeNomre2 && data.elaqeNomre2.length!==9){ setFieldError(form,'elaqeNomre2','Əlaqə nömrəsini tam daxil edin'); ok=false; }
+  if(data.iseQebulTarixi && data.isdenCixmaTarixi && data.isdenCixmaTarixi<data.iseQebulTarixi){ setFieldError(form,'isdenCixmaTarixi','İşdən çıxma tarixi işə qəbul tarixindən əvvəl ola bilməz'); ok=false; }
   if(!ok) return;
   const saved = id ? await apiUpdate(key,id,data) : await apiAdd(key,data);
+  const open=Number(saved._openContracts)||0; delete saved._openContracts;
   upsertInState(key, saved);
   closeModal();
   renderScreen();
+  // İşdən çıxma tarixi yazılıb, hələ açıq müqavilələri var — xəbərdarlıq (yazı dayanmır; QAYDALAR 55, variant a)
+  if(open>0){
+    const scr=key==='curators'?'reassign-curator':'reassign', lbl=key==='curators'?'Kurator':'Təhsilatçı';
+    if(confirm(`${fullName(saved)}: işdən çıxma tarixi yazıldı (${fmtDate(saved.isdenCixmaTarixi)}), amma ${open} açıq müqaviləsi var.\n\nOnları «${lbl} dəyişikliyi» ekranında başqasına verin. İndi həmin ekrana keçək?`) && screenAllowed(scr)){
+      currentScreen=scr; renderScreen();
+    }
+  }
 }
 
 /* ============ CUSTOMERS ============ */
@@ -1515,7 +1550,7 @@ function openContractForm(id){
         </div>
         <div class="field"><label>Satıcı</label><select required name="salespersonId">
           <option value="">— seçin —</option>
-          ${state.salespeople.map(s=>`<option value="${s.id}" ${rec?.salespersonId===s.id?'selected':''}>${esc(fullName(s))}</option>`).join('')}
+          ${personOptionsHtml(state.salespeople, rec?.salespersonId||'', rec?.tarix||todayIso())}
         </select></div>
       </div>
       <div class="grid3">
@@ -1675,6 +1710,10 @@ async function submitContractForm(form){
   if(isDuplicate(state.contracts,'nomre',data.nomre,id)){ setFieldError(form,'nomre','Daxil etdiyiniz müqavilə nömrəsi təkrarlanır'); ok=false; }
   if(!data.customerId){ alert('Zəhmət olmasa müştərini axtarıb siyahıdan seçin.'); ok=false; }
   if(!ok) return;
+  const sp=byId(state.salespeople, data.salespersonId);   // QAYDALAR 55: çıxmadan sonra — server rədd edir; qəbuldan əvvəl — yalnız xəbərdarlıq
+  if(sp && data.tarix && !personActiveOn(sp, data.tarix)){ alert(`Satıcı ${fullName(sp)} ${fmtDate(sp.isdenCixmaTarixi)} tarixində işdən çıxıb — müqavilə tarixi ondan sonra ola bilməz.`); return; }
+  if(sp && data.tarix && sp.iseQebulTarixi && data.tarix<sp.iseQebulTarixi
+     && !confirm(`Satıcı ${fullName(sp)} ${fmtDate(sp.iseQebulTarixi)} tarixində işə qəbul olunub — müqavilə tarixi (${fmtDate(data.tarix)}) ondan əvvəldir. Yenə də yadda saxlanılsın?`)) return;
   const saved = id ? await apiUpdate('contracts',id,data) : await apiAdd('contracts',data);
   upsertInState('contracts', saved);
   closeModal();
@@ -1861,8 +1900,8 @@ function renderPaymentsPanel(contract){
         <div class="field" style="max-width:130px;margin-bottom:0;"><label>Məbləğ (₼)</label><input type="number" step="0.01" min="0" id="qp-amount"></div>
         <div class="field" style="max-width:160px;margin-bottom:0;"><label>Tarix</label><input type="date" id="qp-date" value="${todayIso()}"></div>
         <div class="field" style="max-width:240px;margin-bottom:0;"><label>Təhsilatçı</label>${can('reassign-collector',2)
-          ? `<select id="qp-collector-sel"><option value="">— seçin —</option>${state.collectors.slice().sort((a,b)=>fullName(a).localeCompare(fullName(b),'az')).map(x=>`<option value="${x.id}"${x.id===payCollectorId?' selected':''}>${esc(fullName(x))}</option>`).join('')}</select>`
-          : `<input type="text" id="qp-collector" readonly tabindex="-1" style="background:var(--bg-page);" value="${payCollectorId?esc(collectorName(payCollectorId)):''}" placeholder="Təyin olunmayıb">`}</div>
+          ? `<select id="qp-collector-sel"><option value="">— seçin —</option>${personOptionsHtml(state.collectors, payCollectorId||'', todayIso())}</select>`
+          : `<input type="text" id="qp-collector" readonly tabindex="-1" style="background:var(--bg-page);" value="${payCollectorId?esc(collectorName(payCollectorId))+(personLeft(byId(state.collectors,payCollectorId))?' (işdən çıxıb)':''):''}" placeholder="Təyin olunmayıb">`}</div>
         ${canExtra('goods-return')?`<div class="field" style="margin-bottom:0;"><label style="visibility:hidden;">.</label>
           <label class="check"><input type="checkbox" id="qp-return"> Mal qaytarılması</label>
         </div>`:''}
@@ -2114,7 +2153,7 @@ function renderReassign(role){
           <label>Yeni ${R.lower}</label>
           <select id="reassign-assignee">
             <option value="">— seçin —</option>
-            ${state[R.col].map(c=>`<option value="${c.id}">${esc(fullName(c))}</option>`).join('')}
+            ${personOptionsHtml(state[R.col], '', todayIso())}
           </select>
         </div>
         <button class="btn btn-primary" data-action="apply-reassign" data-role="${role}">${R.changeBtn}</button>
@@ -2219,54 +2258,10 @@ async function applyReassign(role){
   }
 }
 
-/* ============ TƏHSİLATÇI HESABATLARI (gündəlik, əl ilə) ============
-   Bir təhsilatçı + bir gün = bir qeyd; Göndərilən = Təhsilat − Benzin − Digər (mənfi olmaz) — server də yoxlayır və hesablayır.
-   Tab 1: ümumi siyahı (digər siyahı ekranları kimi). Tab 2: bütün sahələr üzrə filtr + cəm + Excel («Axtar» qaydası). */
-const CR_PAGE_SIZE=50;
-let crTab='list';
-let crFilters={};
-let crApplied=null;
-function resetCrFilters(){
-  crFilters={tarixDan:'',tarixDek:'',collector:'',tehsilatMin:'',tehsilatMax:'',benzinMin:'',benzinMax:'',digerMin:'',digerMax:'',
-    senedMin:'',senedMax:'',gonderilenMin:'',gonderilenMax:'',qeyd:''};
-}
-resetCrFilters();
-function crRows(){
-  return state.collector_reports.slice().sort((a,b)=>(b.tarix||'').localeCompare(a.tarix||'') || collectorName(a.collectorId).localeCompare(collectorName(b.collectorId),'az'));
-}
-// Sütunların tək elanı (ekran + Excel)
-const CR_COLUMNS=[
-  {th:'<th>Tarix</th>', xl:'Tarix', type:'date', width:13, td:r=>`<td>${fmtDate(r.tarix)}</td>`, val:r=>r.tarix},
-  {th:'<th>Təhsilatçı</th>', xl:'Təhsilatçı', type:'text', width:28, td:r=>`<td>${esc(collectorName(r.collectorId))}</td>`, val:r=>collectorName(r.collectorId)},
-  {th:'<th class="num">Təhsilat<br>məbləği</th>', xl:'Təhsilat məbləği', type:'money', width:16, td:r=>`<td class="num">${fmtMoney(r.tehsilatMeblegi)}</td>`, val:r=>Number(r.tehsilatMeblegi)||0},
-  {th:'<th class="num">Benzin<br>xərci</th>', xl:'Benzin xərci', type:'money', width:14, td:r=>`<td class="num">${fmtMoney(r.benzinXerci)}</td>`, val:r=>Number(r.benzinXerci)||0},
-  {th:'<th class="num">Digər<br>xərc</th>', xl:'Digər xərc', type:'money', width:14, td:r=>`<td class="num">${fmtMoney(r.digerXerc)}</td>`, val:r=>Number(r.digerXerc)||0},
-  {th:'<th class="num">Sənəd<br>sayı</th>', xl:'Sənəd sayı', type:'int', width:11, td:r=>`<td class="num">${Number(r.senedSayi)||0}</td>`, val:r=>Number(r.senedSayi)||0},
-  {th:'<th class="num">Göndərilən<br>məbləğ</th>', xl:'Göndərilən məbləğ', type:'money', width:17, td:r=>`<td class="num"><strong>${fmtMoney(r.gonderilenMebleg)}</strong></td>`, val:r=>Number(r.gonderilenMebleg)||0},
-  {th:'<th>Qeyd</th>', xl:'Qeyd', type:'text', width:40, td:r=>`<td class="muted" style="max-width:260px;">${esc(r.qeyd||'—')}</td>`, val:r=>r.qeyd||''},
-];
-function crActionsCell(r){
-  return `<td><div class="rowactions">
-    ${can('collector-reports',2)?`<button class="iconbtn" data-action="edit-creport" data-id="${r.id}" title="Redaktə et">${ICONS.edit}</button>`:''}
-    ${can('collector-reports',3)?`<button class="iconbtn" data-action="delete-creport" data-id="${r.id}" title="Sil">${ICONS.trash}</button>`:''}
-  </div></td>`;
-}
-function crRowsHtml(rows){
-  if(!rows.length) return `<tr><td colspan="${CR_COLUMNS.length+1}" class="empty">Nəticə tapılmadı</td></tr>`;
-  return rows.map(r=>`<tr>${CR_COLUMNS.map(c=>c.td(r)).join('')}${crActionsCell(r)}</tr>`).join('');
-}
-function crListFiltered(q){
-  q=(q||'').toLowerCase();
-  return crRows().filter(r=>!q || (collectorName(r.collectorId)+' '+(r.qeyd||'')+' '+fmtDate(r.tarix)).toLowerCase().includes(q));
-}
-function crTabsHtml(){
-  return `<div class="tabs"><button type="button" class="tab${crTab==='list'?' active':''}" data-action="cr-tab" data-tab="list">Ümumi siyahı</button>
-    <button type="button" class="tab${crTab==='filter'?' active':''}" data-action="cr-tab" data-tab="filter">Filtr və hesabat</button>
-    <button type="button" class="tab${crTab==='plan'?' active':''}" data-action="cr-tab" data-tab="plan">Təhsilatçılar üzrə</button></div>`;
-}
-/* ---- «Təhsilatçılar üzrə» tabı: cari ayın planı və yığımı (report-api.php?report=collector-plan) ----
-   Plan (keçmişdən qalan + cari ayda yığmalı) — Cari ay planı hesabatının qaydası (əhatə + Bağlı xaric, hazırkı təhsilatçı);
-   Yığılıb — təhsilatçının bu ay yazdığı gündəlik hesabatlarda «Təhsilat məbləği»; Xərclər — benzin + digər. Yalnız cari ay. */
+/* ============ HESABAT: TƏHSİLATÇILAR ÜZRƏ PLAN (report-api.php?report=collector-plan; QAYDALAR 54) ============
+   Əvvəl «Təhsilatçı hesabatları» ekranının 3-cü tabı idi — o ekran (gündəlik əl hesabatları) LƏĞV EDİLİB, köhnə qeydlər bazada qalır.
+   Plan (keçmişdən qalan + cari ayda yığmalı) — Cari ay planı hesabatının qaydası (əhatə, hazırkı təhsilatçı);
+   Yığılıb — Cari ay planının «Yığılıb»-ı (dövrün real ödənişləri, endirim/geri qaytarma xaric). «Axtar» qaydası. */
 let cpR={rows:[], month:'', period:null, loading:false, err:'', loaded:false, req:0, applied:null};
 let cpFilters=planPeriodDefaults();
 function resetCpFilters(){ cpFilters=planPeriodDefaults(); }
@@ -2278,8 +2273,8 @@ function cpRows(){
   return r.sort((a,b)=>(a.col?0:1)-(b.col?0:1) || a.name.localeCompare(b.name,'az'));
 }
 function cpTotals(rows){
-  const t=rows.reduce((t,x)=>({contracts:t.contracts+x.contracts, arrears:t.arrears+x.arrears, cur:t.cur+x.cur, plan:t.plan+x.plan, coll:t.coll+x.coll, exp:t.exp+x.exp, rest:t.rest+x.rest}),
-    {contracts:0,arrears:0,cur:0,plan:0,coll:0,exp:0,rest:0});
+  const t=rows.reduce((t,x)=>({contracts:t.contracts+x.contracts, arrears:t.arrears+x.arrears, cur:t.cur+x.cur, plan:t.plan+x.plan, coll:t.coll+x.coll, rest:t.rest+x.rest}),
+    {contracts:0,arrears:0,cur:0,plan:0,coll:0,rest:0});
   t.pctCur=cpPct(t.coll,t.cur); t.pctAll=cpPct(t.coll,t.plan); return t;
 }
 const CP_COLUMNS=[
@@ -2288,10 +2283,9 @@ const CP_COLUMNS=[
   {th:'<th class="num">Keçmişdən<br>qalan borc</th>', xl:'Keçmişdən qalan borc', type:'money', width:17, td:r=>`<td class="num">${fmtMoney(r.arrears)}</td>`, val:r=>r.arrears},
   {th:'<th class="num">Cari ayda<br>yığmalı</th>', xl:'Cari ayda yığmalı', type:'money', width:16, td:r=>`<td class="num">${fmtMoney(r.cur)}</td>`, val:r=>r.cur},
   {th:'<th class="num">Cəmi plan</th>', xl:'Cəmi plan', type:'money', width:16, td:r=>`<td class="num"><strong>${fmtMoney(r.plan)}</strong></td>`, val:r=>r.plan},
-  {th:'<th class="num">Yığılıb</th>', xl:'Yığılıb (hesabatlara görə)', type:'money', width:16, td:r=>`<td class="num"><strong>${fmtMoney(r.coll)}</strong></td>`, val:r=>r.coll},
+  {th:'<th class="num">Yığılıb</th>', xl:'Yığılıb (ödənişlər)', type:'money', width:16, td:r=>`<td class="num"><strong>${fmtMoney(r.coll)}</strong></td>`, val:r=>r.coll},
   {th:'<th class="num">İcra %<br>(cari ay)</th>', xl:'İcra % (cari ay)', type:'money', width:13, td:r=>`<td class="num">${cpPctHtml(r.pctCur)}</td>`, val:r=>r.pctCur},
   {th:'<th class="num">İcra %<br>(ümumi)</th>', xl:'İcra % (ümumi)', type:'money', width:13, td:r=>`<td class="num">${cpPctHtml(r.pctAll)}</td>`, val:r=>r.pctAll},
-  {th:'<th class="num">Xərclər</th>', xl:'Xərclər (benzin + digər)', type:'money', width:15, td:r=>`<td class="num">${fmtMoney(r.exp)}</td>`, val:r=>r.exp},
   {th:'<th class="num">Qalıq</th>', xl:'Qalıq (plan − yığılıb)', type:'money', width:15, td:r=>`<td class="num"${r.rest<0?' style="color:var(--green);"':''}>${fmtMoney(r.rest)}</td>`, val:r=>r.rest},
 ];
 const CP_MONTHS=['Yanvar','Fevral','Mart','Aprel','May','İyun','İyul','Avqust','Sentyabr','Oktyabr','Noyabr','Dekabr'];
@@ -2311,7 +2305,7 @@ async function loadCollectorPlan(){
     cpR.rows=j.rows||[]; cpR.month=j.month||''; cpR.period=j.period||null; cpR.loaded=true;
   }catch(e){ if(my!==cpR.req) return; cpR.rows=[]; cpR.loaded=false; cpR.err='Məlumat yüklənmədi: '+e.message; }
   finally{ if(my===cpR.req) cpR.loading=false; }
-  if(currentScreen==='collector-reports' && crTab==='plan') refreshCollectorPlan();
+  if(currentScreen==='report-collector-plan') refreshCollectorPlan();
 }
 function refreshCollectorPlan(){
   const box=document.getElementById('cp-body'); if(!box) return;
@@ -2319,21 +2313,23 @@ function refreshCollectorPlan(){
   const rows=cpResultRows();
   if(eb){ eb.disabled=!rows.length; eb.textContent=rows.length?('Excelə yüklə — '+rows.length+' sətir'):'Excelə yüklə'; }
   if(cpR.err){ sumEl.innerHTML=''; box.innerHTML=`<div class="banner">${esc(cpR.err)}</div>`; return; }
+  if(!cpR.applied && !cpR.loading){ sumEl.innerHTML=''; box.innerHTML=`<div class="card"><table><tbody>${reportPromptRow(1)}</tbody></table></div>`; return; }   // «Axtar» qaydası
   if(cpR.loading || !cpR.loaded){ sumEl.innerHTML=''; box.innerHTML=`<div class="card muted" style="padding:40px;text-align:center;">Hesablanır…</div>`; return; }
   const t=cpTotals(rows);
-  sumEl.innerHTML=`<span id="cp-period">${esc(cpR.period?planPeriodText(cpR.period):cpMonthLabel())}</span> &nbsp;·&nbsp; Cəmi plan: <strong>${fmtMoney(t.plan)}</strong> (keçmişdən ${fmtMoney(t.arrears)} + cari ay ${fmtMoney(t.cur)}) &nbsp;·&nbsp; Yığılıb: <strong>${fmtMoney(t.coll)}</strong> &nbsp;·&nbsp; İcra: cari ay ${cpPctHtml(t.pctCur)} ümumi ${cpPctHtml(t.pctAll)} &nbsp;·&nbsp; Xərclər: <strong>${fmtMoney(t.exp)}</strong>`;
+  sumEl.innerHTML=`<span id="cp-period">${esc(cpR.period?planPeriodText(cpR.period):cpMonthLabel())}</span> &nbsp;·&nbsp; Cəmi plan: <strong>${fmtMoney(t.plan)}</strong> (keçmişdən ${fmtMoney(t.arrears)} + cari ay ${fmtMoney(t.cur)}) &nbsp;·&nbsp; Yığılıb: <strong>${fmtMoney(t.coll)}</strong> &nbsp;·&nbsp; İcra: cari ay ${cpPctHtml(t.pctCur)} ümumi ${cpPctHtml(t.pctAll)}`;
   box.innerHTML=`<div class="card"><div class="table-scroll rep-frame"><table class="table-compact" id="cp-table">
     <thead><tr>${CP_COLUMNS.map(c=>c.th).join('')}</tr></thead><tbody>${rows.length
       ? rows.map(r=>`<tr>${CP_COLUMNS.map(c=>c.td(r)).join('')}</tr>`).join('')
-        +`<tr class="total-row"><td>Cəmi</td><td class="num">${t.contracts}</td><td class="num">${fmtMoney(t.arrears)}</td><td class="num">${fmtMoney(t.cur)}</td><td class="num">${fmtMoney(t.plan)}</td><td class="num">${fmtMoney(t.coll)}</td><td class="num">${cpPctHtml(t.pctCur)}</td><td class="num">${cpPctHtml(t.pctAll)}</td><td class="num">${fmtMoney(t.exp)}</td><td class="num">${fmtMoney(t.rest)}</td></tr>`
-      : `<tr><td colspan="${CP_COLUMNS.length}" class="empty" style="padding:40px;">Bu ay üçün plan və hesabat yoxdur</td></tr>`}</tbody></table></div></div>
-    <div class="muted" style="font-size:12px;margin:8px 2px;line-height:1.5;">Plan — «Cari ay təhsilat planı» qaydası ilə (müqavilənin hazırkı təhsilatçısı, bağlı müqavilələr xaric). Yığılıb — tarixi dövrə düşən gündəlik hesabatlardakı «Təhsilat məbləği». «Cari ayda yığmalı» — son günü dövrə düşən taksitlər (taksitin son günü — ayın son günü). İcra % (cari ay) = yığılıb ÷ cari ayda yığmalı (keçmiş borcdan yığılan da sayıldığı üçün 100%-i keçə bilər); İcra % (ümumi) = yığılıb ÷ cəmi plan.</div>`;
+        +`<tr class="total-row"><td>Cəmi</td><td class="num">${t.contracts}</td><td class="num">${fmtMoney(t.arrears)}</td><td class="num">${fmtMoney(t.cur)}</td><td class="num">${fmtMoney(t.plan)}</td><td class="num">${fmtMoney(t.coll)}</td><td class="num">${cpPctHtml(t.pctCur)}</td><td class="num">${cpPctHtml(t.pctAll)}</td><td class="num">${fmtMoney(t.rest)}</td></tr>`
+      : `<tr><td colspan="${CP_COLUMNS.length}" class="empty" style="padding:40px;">Bu dövr üçün plan və ödəniş yoxdur</td></tr>`}</tbody></table></div></div>
+    <div class="muted" style="font-size:12px;margin:8px 2px;line-height:1.5;">Plan — «Cari ay təhsilat planı» qaydası ilə (müqavilənin hazırkı təhsilatçısı, bağlı müqavilələr xaric). Yığılıb — dövrdə müqavilələrə daxil olan ödənişlər (endirim və geri qaytarma xaric), «Cari ay təhsilat planı» ilə eyni — müqavilənin hazırkı təhsilatçısına yazılır. «Cari ayda yığmalı» — son günü dövrə düşən taksitlər (taksitin son günü — ayın son günü). İcra % (cari ay) = yığılıb ÷ cari ayda yığmalı (keçmiş borcdan yığılan da sayıldığı üçün 100%-i keçə bilər); İcra % (ümumi) = yığılıb ÷ cəmi plan.</div>`;
 }
-function renderCollectorPlanTab(){
+function renderReportCollectorPlan(){
+  cpR.applied=null; cpR.rows=[]; cpR.err=''; cpR.loading=false; cpR.loaded=false; cpR.req++;
   setContent(`
-    <div class="topbar"><div><h1>Təhsilatçı hesabatları</h1><div class="sub">Təhsilatçılar üzrə seçilmiş dövrün (hesabat ayı və ya tarix intervalı) planı, yığımı və icra faizi</div></div>
-      <div style="display:flex;gap:8px;">${canExtra('export')?`<button class="btn btn-primary" id="export-btn" data-action="export-report" data-report="collector-plan" disabled>Excelə yüklə</button>`:''}</div></div>
-    ${crTabsHtml()}
+    <div class="topbar"><div><h1>Təhsilatçılar üzrə plan</h1><div class="sub">Təhsilatçılar üzrə seçilmiş dövrün (hesabat ayı və ya tarix intervalı) planı, yığımı və icra faizi</div></div>
+      <div style="display:flex;gap:8px;">${canExtra('export')?`<button class="btn btn-primary" id="export-btn" data-action="export-report" data-report="collector-plan" disabled>Excelə yüklə</button>`:''}
+        <button class="btn btn-ghost" data-action="nav" data-screen="reports">← Hesabatlar</button></div></div>
     <div class="card" style="padding:16px 18px;margin-bottom:14px;">
       <div class="filters">${planPeriodFieldsHtml('cpfilter', cpFilters)}</div>
       ${reportFilterButtonsHtml('collector-plan','cp-reset')}
@@ -2342,196 +2338,7 @@ function renderCollectorPlanTab(){
     <div id="cp-summary" class="muted" style="font-size:13px;margin:0 2px 10px;"></div>
     <div id="cp-body"></div>`);
   refreshCollectorPlan();
-  loadCollectorPlan();   // hər açılışda serverdən təzə hesablanır
-}
-function renderCollectorReports(filter){
-  if(crTab==='filter') return renderCrFilterTab();
-  if(crTab==='plan') return renderCollectorPlanTab();
-  const q=(filter||'').length>=3?filter:'';
-  const rows=crListFiltered(q);
-  const {pageRows, totalPages, total}=paginateArr(rows, 'collector-reports');
-  setContent(`
-    <div class="topbar"><div><h1>Təhsilatçı hesabatları</h1><div class="sub">${state.collector_reports.length} qeyd · təhsilatçıların gündəlik təhsilat və xərc hesabatları</div></div>
-      ${can('collector-reports',2)?`<button class="btn btn-primary" data-action="add-creport">${ICONS.plus}&nbsp; Yeni hesabat</button>`:''}</div>
-    ${crTabsHtml()}
-    <div class="toolbar"><input class="searchbox" type="search" id="search-collector-reports" placeholder="Təhsilatçı, tarix və ya qeyd…" value="${esc(filter||'')}"></div>
-    <div class="card"><div class="table-scroll"><table>
-      <thead><tr>${CR_COLUMNS.map(c=>c.th).join('')}<th></th></tr></thead>
-      <tbody id="tbody-collector-reports">${crRowsHtml(pageRows)}</tbody>
-    </table></div>
-    <div id="pagination-collector-reports">${paginationHtml('collector-reports', totalPages, total)}</div></div>`);
-}
-function crFilterRows(f){
-  const num=v=>(v===''||v==null||isNaN(Number(v)))?null:Number(v);
-  const eps=0.0001, q=(f.qeyd||'').toLowerCase();
-  const rng=(val,mn,mx)=>{ const a=num(mn), b=num(mx); return (a==null||val>=a-eps) && (b==null||val<=b+eps); };
-  return crRows().filter(r=>{
-    if(f.tarixDan && (r.tarix||'')<f.tarixDan) return false;
-    if(f.tarixDek && (r.tarix||'')>f.tarixDek) return false;
-    if(f.collector && r.collectorId!==f.collector) return false;
-    if(!rng(Number(r.tehsilatMeblegi)||0,f.tehsilatMin,f.tehsilatMax)) return false;
-    if(!rng(Number(r.benzinXerci)||0,f.benzinMin,f.benzinMax)) return false;
-    if(!rng(Number(r.digerXerc)||0,f.digerMin,f.digerMax)) return false;
-    if(!rng(Number(r.senedSayi)||0,f.senedMin,f.senedMax)) return false;
-    if(!rng(Number(r.gonderilenMebleg)||0,f.gonderilenMin,f.gonderilenMax)) return false;
-    if(q && !(r.qeyd||'').toLowerCase().includes(q)) return false;
-    return true;
-  });
-}
-function crResultRows(){ return crApplied?crFilterRows(crApplied):[]; }
-function crTotals(rows){ return rows.reduce((t,r)=>({n:t.n+1,t:t.t+(Number(r.tehsilatMeblegi)||0),b:t.b+(Number(r.benzinXerci)||0),d:t.d+(Number(r.digerXerc)||0),s:t.s+(Number(r.senedSayi)||0),g:t.g+(Number(r.gonderilenMebleg)||0)}),{n:0,t:0,b:0,d:0,s:0,g:0}); }
-function crFilterDescription(f){
-  f=f||crApplied||crFilters;
-  const out=[], add=(l,v)=>{ if(v!=='' && v!=null) out.push({l,v:String(v)}); };
-  if(f.tarixDan) add('Tarix (dan)',fmtDate(f.tarixDan));
-  if(f.tarixDek) add('Tarix (dək)',fmtDate(f.tarixDek));
-  if(f.collector) add('Təhsilatçı',collectorName(f.collector));
-  add('Təhsilat məbləği (min)',f.tehsilatMin); add('Təhsilat məbləği (maks)',f.tehsilatMax);
-  add('Benzin xərci (min)',f.benzinMin); add('Benzin xərci (maks)',f.benzinMax);
-  add('Digər xərc (min)',f.digerMin); add('Digər xərc (maks)',f.digerMax);
-  add('Sənəd sayı (min)',f.senedMin); add('Sənəd sayı (maks)',f.senedMax);
-  add('Göndərilən (min)',f.gonderilenMin); add('Göndərilən (maks)',f.gonderilenMax);
-  add('Qeyd',f.qeyd);
-  return out;
-}
-async function searchCollectorReports(){
-  if(crFilters.tarixDan && crFilters.tarixDek && crFilters.tarixDan>crFilters.tarixDek){ alert('Başlanğıc tarixi son tarixdən böyük ola bilməz.'); return; }
-  crApplied=JSON.parse(JSON.stringify(crFilters));
-  pageNum['collector-reports-f']=1;
-  refreshCrFilter();
-}
-function refreshCrFilter(){
-  const tbody=document.getElementById('cr-tbody');
-  if(!tbody) return;
-  const eb=document.getElementById('export-btn'), sumEl=document.getElementById('cr-summary'), pg=document.getElementById('pagination-collector-reports-f');
-  if(!crApplied){
-    tbody.innerHTML=reportPromptRow(CR_COLUMNS.length+1); sumEl.innerHTML=''; pg.innerHTML='';
-    if(eb){ eb.textContent='Excelə yüklə'; eb.disabled=true; }
-    return;
-  }
-  const rows=crResultRows(), t=crTotals(rows);
-  const {pageRows, totalPages, total}=paginateArr(rows,'collector-reports-f',CR_PAGE_SIZE);
-  sumEl.innerHTML=`<strong>${t.n}</strong> hesabat &nbsp;·&nbsp; Təhsilat: <strong>${fmtMoney(t.t)}</strong> &nbsp;·&nbsp; Xərclər: <strong>${fmtMoney(t.b+t.d)}</strong> &nbsp;·&nbsp; Göndərilən: <strong>${fmtMoney(t.g)}</strong>`;
-  tbody.innerHTML=crRowsHtml(pageRows)+(rows.length?`<tr class="total-row"><td colspan="2">Cəmi (${t.n} hesabat)</td><td class="num">${fmtMoney(t.t)}</td><td class="num">${fmtMoney(t.b)}</td><td class="num">${fmtMoney(t.d)}</td><td class="num">${t.s}</td><td class="num">${fmtMoney(t.g)}</td><td></td><td></td></tr>`:'');
-  pg.innerHTML=paginationHtml('collector-reports-f',totalPages,total);
-  if(eb){ eb.textContent=total?('Excelə yüklə — '+total+' sətir'):'Excelə yüklə'; eb.disabled=!total; }
-}
-function renderCrFilterTab(){
-  const f=crFilters;
-  const inp=(key,label,type)=>`<div class="field"><label>${label}</label><input type="${type}" data-crfilter="${key}" value="${esc(f[key])}"${type==='number'?' step="any"':''}></div>`;
-  const opts='<option value="">Hamısı</option>'+state.collectors.slice().sort((a,b)=>fullName(a).localeCompare(fullName(b),'az')).map(x=>`<option value="${x.id}"${f.collector===x.id?' selected':''}>${esc(fullName(x))}</option>`).join('');
-  setContent(`
-    <div class="topbar"><div><h1>Təhsilatçı hesabatları</h1><div class="sub">${state.collector_reports.length} qeyd · təhsilatçıların gündəlik təhsilat və xərc hesabatları</div></div>
-      <div style="display:flex;gap:8px;">
-        ${canExtra('export')?`<button class="btn btn-primary" id="export-btn" data-action="export-report" data-report="collector-reports" disabled>Excelə yüklə</button>`:''}
-        ${can('collector-reports',2)?`<button class="btn btn-ghost" data-action="add-creport">${ICONS.plus}&nbsp; Yeni hesabat</button>`:''}
-      </div></div>
-    ${crTabsHtml()}
-    <div class="card" style="padding:16px 18px;margin-bottom:14px;">
-      <div class="filters">
-        ${inp('tarixDan','Tarix (dan)','date')}${inp('tarixDek','Tarix (dək)','date')}
-        <div class="field"><label>Təhsilatçı</label><select data-crfilter="collector">${opts}</select></div>
-        ${inp('tehsilatMin','Təhsilat məbləği (min)','number')}${inp('tehsilatMax','Təhsilat məbləği (maks)','number')}
-        ${inp('benzinMin','Benzin xərci (min)','number')}${inp('benzinMax','Benzin xərci (maks)','number')}
-        ${inp('digerMin','Digər xərc (min)','number')}${inp('digerMax','Digər xərc (maks)','number')}
-        ${inp('senedMin','Sənəd sayı (min)','number')}${inp('senedMax','Sənəd sayı (maks)','number')}
-        ${inp('gonderilenMin','Göndərilən (min)','number')}${inp('gonderilenMax','Göndərilən (maks)','number')}
-        ${inp('qeyd','Qeyd','text')}
-      </div>
-      ${reportFilterButtonsHtml('collector-reports','cr-reset')}
-    </div>
-    ${reportDirtyHtml('collector-reports')}
-    <div id="cr-summary" class="muted" style="font-size:13px;margin:0 2px 10px;"></div>
-    <div class="card"><div class="table-scroll"><table>
-      <thead><tr>${CR_COLUMNS.map(c=>c.th).join('')}<th></th></tr></thead>
-      <tbody id="cr-tbody"></tbody>
-    </table></div>
-    <div id="pagination-collector-reports-f" style="padding:0 14px 14px;"></div></div>`);
-  refreshCrFilter();
-  updateReportDirty('collector-reports');
-}
-function crRefreshView(){ if(crTab==='filter') refreshCrFilter(); else if(crTab==='plan') loadCollectorPlan(); else renderCollectorReports(document.getElementById('search-collector-reports')?.value||''); }
-function crTodayIso(){ return bakuDateIso(); }
-function openCollectorReportForm(id){
-  const rec=id?byId(state.collector_reports,id):null;
-  const today=crTodayIso();
-  const opts='<option value="">— seçin —</option>'+state.collectors.slice().sort((a,b)=>fullName(a).localeCompare(fullName(b),'az')).map(x=>`<option value="${x.id}"${rec&&rec.collectorId===x.id?' selected':''}>${esc(fullName(x))}</option>`).join('');
-  const v=k=>rec?String(rec[k]??''):'';
-  document.getElementById('modal-panel').innerHTML=`
-    <h2>${rec?'Təhsilatçı hesabatını redaktə et':'Yeni təhsilatçı hesabatı'}</h2>
-    <form id="creport-form" data-id="${id||''}">
-      <div class="grid2">
-        <div class="field"><label>Tarix *</label><input type="date" name="tarix" max="${today}" value="${esc(rec?rec.tarix:today)}"><div class="field-err" data-err-for="tarix"></div></div>
-        <div class="field"><label>Təhsilatçı *</label><select name="collectorId">${opts}</select><div class="field-err" data-err-for="collectorId"></div></div>
-      </div>
-      <div class="grid2">
-        <div class="field"><label>Təhsilat məbləği (₼) *</label><input type="number" step="0.01" min="0" name="tehsilatMeblegi" data-cr-calc="1" value="${esc(v('tehsilatMeblegi'))}"><div class="field-err" data-err-for="tehsilatMeblegi"></div></div>
-        <div class="field"><label>Topladığı sənəd sayı</label><input type="number" step="1" min="0" name="senedSayi" value="${esc(v('senedSayi'))}"><div class="field-err" data-err-for="senedSayi"></div></div>
-      </div>
-      <div class="grid2">
-        <div class="field"><label>Benzin xərci (₼)</label><input type="number" step="0.01" min="0" name="benzinXerci" data-cr-calc="1" value="${esc(v('benzinXerci'))}"></div>
-        <div class="field"><label>Digər xərc (₼)</label><input type="number" step="0.01" min="0" name="digerXerc" data-cr-calc="1" value="${esc(v('digerXerc'))}"></div>
-      </div>
-      <div class="field"><label>Göndərilən məbləğ (avtomatik)</label><input type="text" id="cr-gonderilen" readonly tabindex="-1" style="background:var(--bg-page);font-weight:700;font-size:16px;">
-        <div class="muted" style="font-size:12px;margin-top:4px;">= Təhsilat məbləği − Benzin xərci − Digər xərc</div><div class="field-err" id="cr-calc-err"></div></div>
-      <div class="field"><label>Qeyd</label><textarea name="qeyd" rows="2">${esc(v('qeyd'))}</textarea></div>
-      <div class="field-err" id="cr-form-err"></div>
-      <div class="modal-actions" style="justify-content:space-between;">
-        <div>${rec?`<button type="button" class="btn btn-ghost admin-only" data-action="show-history" data-kind="collector_reports" data-id="${rec.id}" data-title="${esc(collectorName(rec.collectorId))} — ${fmtDate(rec.tarix)}">Tarixçə</button>`:''}</div>
-        <div style="display:flex;gap:10px;"><button type="button" class="btn btn-ghost" data-action="close-modal">Ləğv et</button>
-        <button type="submit" class="btn btn-primary">Yadda saxla</button></div>
-      </div>
-    </form>`;
-  openModal();
-  crUpdateCalc();
-}
-function crNum(v){ v=String(v??'').trim().replace(',','.'); return v===''?0:Number(v); }
-function crCalcValues(form){
-  form=form||document.getElementById('creport-form');
-  const g=n=>form.querySelector(`[name="${n}"]`).value;
-  const t=crNum(g('tehsilatMeblegi')), b=crNum(g('benzinXerci')), d=crNum(g('digerXerc'));
-  return {t,b,d,g:Math.round((t-b-d)*100)/100};
-}
-function crUpdateCalc(){
-  const form=document.getElementById('creport-form'); if(!form) return;
-  const c=crCalcValues(form);
-  const out=document.getElementById('cr-gonderilen'), err=document.getElementById('cr-calc-err');
-  out.value=isNaN(c.g)?'':fmtMoney(c.g);
-  out.style.color=c.g<0?'var(--red)':'';
-  err.textContent=c.g<0?'Xərclər təhsilat məbləğindən çox ola bilməz.':''; err.style.display=c.g<0?'block':'none';
-}
-async function submitCollectorReportForm(form){
-  clearFieldErrors(form);
-  const errEl=document.getElementById('cr-form-err'); errEl.style.display='none';
-  const id=form.dataset.id;
-  const fd=new FormData(form);
-  const data={tarix:fd.get('tarix')||'', collectorId:fd.get('collectorId')||'', tehsilatMeblegi:fd.get('tehsilatMeblegi')||'',
-    benzinXerci:fd.get('benzinXerci')||'', digerXerc:fd.get('digerXerc')||'', senedSayi:fd.get('senedSayi')||'', qeyd:fd.get('qeyd')||''};
-  let bad=false;
-  if(!data.tarix){ setFieldError(form,'tarix','Tarixi seçin.'); bad=true; }
-  else if(data.tarix>crTodayIso()){ setFieldError(form,'tarix','Gələcək tarix seçmək olmaz.'); bad=true; }
-  if(!data.collectorId){ setFieldError(form,'collectorId','Təhsilatçını seçin.'); bad=true; }
-  if(String(data.tehsilatMeblegi).trim()===''){ setFieldError(form,'tehsilatMeblegi','Təhsilat məbləğini daxil edin.'); bad=true; }
-  const c=crCalcValues(form);
-  if([c.t,c.b,c.d].some(x=>isNaN(x)||x<0)){ setFieldError(form,'tehsilatMeblegi','Məbləğlər mənfi ola bilməz.'); bad=true; }
-  if(c.g<0) bad=true;
-  if(data.senedSayi!=='' && !/^\d+$/.test(String(data.senedSayi))){ setFieldError(form,'senedSayi','Müsbət tam ədəd olmalıdır.'); bad=true; }
-  const dup=state.collector_reports.find(r=>r.id!==id && r.collectorId===data.collectorId && r.tarix===data.tarix);
-  if(dup){ errEl.textContent='Bu təhsilatçının '+fmtDate(data.tarix)+' tarixli hesabatı artıq var — onu redaktə edin.'; errEl.style.display='block'; bad=true; }
-  if(bad) return;
-  try{
-    const saved=id?await apiUpdate('collector_reports',id,data):await apiAdd('collector_reports',data);
-    upsertInState('collector_reports',saved);
-    closeModal();
-    crRefreshView();
-  }catch(err){ errEl.textContent='Yadda saxlanmadı: '+err.message; errEl.style.display='block'; }
-}
-async function deleteCollectorReport(id){
-  const r=byId(state.collector_reports,id); if(!r) return;
-  if(!confirm('Hesabat silinsin? '+collectorName(r.collectorId)+' — '+fmtDate(r.tarix))) return;
-  try{ await apiDelete('collector_reports',id); }catch(err){ alert('Silinmədi: '+err.message); return; }
-  removeFromState('collector_reports',id);
-  crRefreshView();
+  updateReportDirty('collector-plan');
 }
 
 /* ============ CUSTOMER DEBT INQUIRY (Müştəri borc sorğusu) ============ */
@@ -2661,6 +2468,10 @@ function renderReports(){
       ${can('report-sms',1)?`<div class="card" data-action="nav" data-screen="report-sms" style="padding:18px 20px;cursor:pointer;">
         <div style="font-weight:600;font-size:15px;margin-bottom:6px;">SMS-lər</div>
         <div class="muted" style="font-size:13px;line-height:1.5;">Göndərilən və göndərilməyən SMS-lər, səbəbləri; uğursuz SMS-in yenidən göndərilməsi</div>
+      </div>`:''}
+      ${can('report-collector-plan',1)?`<div class="card" data-action="nav" data-screen="report-collector-plan" style="padding:18px 20px;cursor:pointer;">
+        <div style="font-weight:600;font-size:15px;margin-bottom:6px;">Təhsilatçılar üzrə plan</div>
+        <div class="muted" style="font-size:13px;line-height:1.5;">Hər təhsilatçı üzrə keçmişdən qalan borc, cari ayda yığmalı, yığılıb və icra faizi</div>
       </div>`:''}
       ${can('report-discounts',1)?`<div class="card" data-action="nav" data-screen="report-discounts" style="padding:18px 20px;cursor:pointer;">
         <div style="font-weight:600;font-size:15px;margin-bottom:6px;">Endirimlər</div>
@@ -5655,13 +5466,6 @@ const REPORT_EXPORTS={
     filters:()=>dsFilterDescription(),
     totals:(rows)=>{ const t=dsTotals(rows); return [['Cəmi yeni satış',t.sale],['Cəmi əvvəlki borc (satış anında)',t.prior],['Bu gün ümumi borc (müştərilər üzrə)',t.now]]; },
   },
-  'collector-reports':{
-    title:'Təhsilatçı hesabatları', file:'Tehsilatci_hesabatlari',
-    columns:()=>CR_COLUMNS,
-    rows:()=>crResultRows(),
-    filters:()=>crFilterDescription(),
-    totals:(rows)=>{ const t=crTotals(rows); return [['Cəmi təhsilat',t.t],['Cəmi benzin xərci',t.b],['Cəmi digər xərc',t.d],['Cəmi göndərilən',t.g]]; },
-  },
   contracts:{
     title:'Müqavilə axtarışı', file:'Muqavile_axtarisi',
     columns:()=>CS_COLUMNS,
@@ -5727,13 +5531,13 @@ const REPORT_EXPORTS={
     sheets:()=>[{name:'Bağlanmasına az qalanlar', columns:BC_COLS.soon, rows:bcResultRows('soon')},{name:'Yaxın vaxtda bağlananlar', columns:BC_COLS.closed, rows:bcResultRows('closed')}],
   },
   'collector-plan':{
-    title:'Təhsilatçılar üzrə (cari ay)', file:'Tehsilatcilar_uzre_cari_ay',
+    title:'Təhsilatçılar üzrə plan', file:'Tehsilatcilar_uzre_plan',
     columns:()=>CP_COLUMNS,
     rows:()=>cpResultRows(),
     filters:()=>cpFilterDescription(),
-    totals:(rows)=>{ const t=cpTotals(rows); return [['Keçmişdən qalan borc',t.arrears],['Cari ayda yığmalı',t.cur],['Cəmi plan',t.plan],['Yığılıb',t.coll],['İcra % (cari ay)',t.pctCur==null?0:t.pctCur],['İcra % (ümumi)',t.pctAll==null?0:t.pctAll],['Xərclər',t.exp],['Qalıq',t.rest]]; },
+    totals:(rows)=>{ const t=cpTotals(rows); return [['Keçmişdən qalan borc',t.arrears],['Cari ayda yığmalı',t.cur],['Cəmi plan',t.plan],['Yığılıb',t.coll],['İcra % (cari ay)',t.pctCur==null?0:t.pctCur],['İcra % (ümumi)',t.pctAll==null?0:t.pctAll],['Qalıq',t.rest]]; },
     sheets:(rows)=>{ const t=cpTotals(rows); return [{name:'Təhsilatçılar üzrə', columns:CP_COLUMNS, rows, filter:false,
-      extraRows:[[{v:'Cəmi',s:5},{v:t.contracts,t:'int'},{v:t.arrears,t:'money'},{v:t.cur,t:'money'},{v:t.plan,t:'money'},{v:t.coll,t:'money'},{v:t.pctCur,t:'money'},{v:t.pctAll,t:'money'},{v:t.exp,t:'money'},{v:t.rest,t:'money'}]]}]; },
+      extraRows:[[{v:'Cəmi',s:5},{v:t.contracts,t:'int'},{v:t.arrears,t:'money'},{v:t.cur,t:'money'},{v:t.plan,t:'money'},{v:t.coll,t:'money'},{v:t.pctCur,t:'money'},{v:t.pctAll,t:'money'},{v:t.rest,t:'money'}]]}]; },
   },
   'report-calls':{
     title:'Zəng hesabatı', file:'Zeng_hesabati',
@@ -5801,7 +5605,6 @@ const REPORT_SEARCH={
   overdue:{filters:()=>overdueFilters, applied:()=>overdueApplied, search:searchOverdue},
   collections:{filters:()=>collFilters, applied:()=>coll.applied, search:searchCollections},
   contracts:{filters:()=>csFilters, applied:()=>cs.applied, search:searchContractsReport},
-  'collector-reports':{filters:()=>crFilters, applied:()=>crApplied, search:searchCollectorReports},
   'debtor-sales':{filters:()=>dsFilters, applied:()=>dsR.applied, search:searchDebtorSales},
   'monthly-plan':{filters:()=>mpFilters, applied:()=>mpR.applied, search:searchMonthlyPlan},
   'collector-plan':{filters:()=>cpFilters, applied:()=>cpR.applied, search:loadCollectorPlan},
@@ -6116,7 +5919,7 @@ function renderHistory(){
 /* ============ SƏLAHİYYƏTLƏR EKRANI (yalnız admin) ============
    Hər istifadəçi üçün: ekran hüquqları (Baxış/Dəyişiklik/Silmə), ayrıca hüquqlar və hansı müqavilələri görə biləcəyi
    (satıcı / təhsilatçı / kurator əhatəsi). Yadda saxlama serverdə yoxlanılır və loga yazılır. */
-const UA_MAX={periods:2,dashboard:1,payments:2,'collector-mobile':2,'sales-mobile':2,'field-sales-review':2,'debt-inquiry':1,'report-overdue':1,'report-collections':1,'report-contracts':1,'report-debtor-sales':1,'report-monthly-plan':1,'report-debt-payments':1,'report-calls':1,'report-closing':1,'report-discounts':1,'report-sms':1,'sms-bans':2,'sms-bulk':2,'reassign-collector':2,'reassign-curator':2,'sales-import':2}; // bu ekranlarda yuxarı səviyyə mənasızdır
+const UA_MAX={periods:2,dashboard:1,payments:2,'collector-mobile':2,'sales-mobile':2,'field-sales-review':2,'debt-inquiry':1,'report-overdue':1,'report-collections':1,'report-contracts':1,'report-debtor-sales':1,'report-monthly-plan':1,'report-debt-payments':1,'report-calls':1,'report-closing':1,'report-discounts':1,'report-sms':1,'report-collector-plan':1,'sms-bans':2,'sms-bulk':2,'reassign-collector':2,'reassign-curator':2,'sales-import':2}; // bu ekranlarda yuxarı səviyyə mənasızdır
 const UA_LEVELS=[[1,'Baxış'],[2,'Dəyişiklik'],[3,'Silmə']];
 const UA_EXTRA_HINT={'sms-resend':'«SMS-lər» hesabatından göndərilməmiş SMS-i yenidən göndərmək','goods-return':'ödəniş ekranında "Mal qaytarılması" qeydi','court-notes':'müqavilədə məhkəmə qeydi əlavə etmək / silmək','export':'hesabatları Excelə yükləmək (hər export logda qalır)','payment-edit':'qeyd olunmuş ödənişin məbləğini/tarixini dəyişmək','payment-delete':'qeyd olunmuş ödənişi silmək','discount':'ödəniş ekranında endirim etmək və ya qalan borcu silmək (səbəb məcburi; pul sayılmır)','contract-status':'müqavilənin statusunu əllə dəyişmək (Normal, Gecikmə, Məhkəmə, İcra…); ödəniş zamanı avtomatik dəyişiklik bu hüquqdan asılı deyil'};
 const UA_SCOPE_TYPES=[['salespeople','Satıcılar'],['collectors','Təhsilatçılar'],['curators','Kuratorlar']];
@@ -6344,7 +6147,8 @@ function closeModal(){ document.getElementById('modal-root').classList.remove('o
 /* ============ DELETE ============ */
 async function deleteRecord(col, id, label){
   if(!confirm('Bu '+label+' qeydini silmək istədiyinizə əminsiniz?')) return;
-  await apiDelete(col, id);
+  try{ await apiDelete(col, id); }
+  catch(err){ alert(err.message); return; }   // məs. istifadə olunan satıcı/təhsilatçı/kurator — server səbəbi yazır (QAYDALAR 55)
   removeFromState(col, id);
   renderScreen();
 }
@@ -6448,16 +6252,13 @@ document.addEventListener('click', async (e)=>{
     if(key==='report-sms'){ refreshSm(); return; }
     if(key==='field-sales-review'){ refreshFs(); return; }
     if(key==='sms-bulk'){ refreshSb(); return; }
-    if(key==='collector-reports-f'){ refreshCrFilter(); return; }
-    if(key==='collector-reports'){ const sv=document.getElementById('search-collector-reports'); const q=sv&&sv.value.length>=3?sv.value:''; const {pageRows,totalPages,total}=paginateArr(crListFiltered(q),key);
-      document.getElementById('tbody-collector-reports').innerHTML=crRowsHtml(pageRows); document.getElementById('pagination-collector-reports').innerHTML=paginationHtml(key,totalPages,total); return; }
     if(key==='audit-log'){ loadAuditPage(); return; }
     const searchInput=document.getElementById('search-'+key);
     const rawVal=searchInput?searchInput.value:'';
     const q=rawVal.length>=3 ? rawVal.toLowerCase() : '';
     let rows;
     if(SIMPLE_META[key]){
-      rows=state[key].filter(p=>!q || (p.kod+p.soyad+p.ad+p.ataAdi+(p.finKod||'')+(p.elaqeNomre1||'')).toLowerCase().includes(q));
+      rows=simpleRowsFor(key, q);
     } else if(key==='customers'){
       rows=state.customers.filter(c=>!q || (fullName(c)+' '+(c.kod||'')+' '+(c.finKod||'')+' '+(c.elaqeNomre1||'')).toLowerCase().includes(q));
     } else if(key==='contracts'){
@@ -6506,14 +6307,9 @@ document.addEventListener('click', async (e)=>{
   if(action==='dp-tab'){ dpR.tab=btn.dataset.tab==='detail'?'detail':'summary'; pageNum['report-debt-payments']=1;
     document.querySelectorAll('.tabs .tab').forEach(t=>t.classList.toggle('active', t.dataset.tab===dpR.tab)); refreshDp(); return; }
   if(action==='mp-reset'){ resetMpFilters(); renderReportMonthlyPlan(); return; }
-  if(action==='cp-reset'){ resetCpFilters(); renderCollectorPlanTab(); return; }
+  if(action==='cp-reset'){ resetCpFilters(); renderReportCollectorPlan(); return; }
   if(action==='mp-tab'){ mpR.tab=btn.dataset.tab==='detail'?'detail':'summary'; pageNum['report-monthly-plan']=1;
     document.querySelectorAll('.tabs .tab').forEach(t=>t.classList.toggle('active', t.dataset.tab===mpR.tab)); refreshMp(); return; }
-  if(action==='cr-tab'){ crTab=['filter','plan'].includes(btn.dataset.tab)?btn.dataset.tab:'list'; renderCollectorReports(); return; }
-  if(action==='cr-reset'){ resetCrFilters(); crApplied=null; renderCrFilterTab(); return; }
-  if(action==='add-creport'){ openCollectorReportForm(); return; }
-  if(action==='edit-creport'){ openCollectorReportForm(id); return; }
-  if(action==='delete-creport'){ await withButtonLoading(btn, ()=>deleteCollectorReport(id)); return; }
   if(action==='cs-open-contract'){ await ctOpen(id, true); return; }    // dəyişiklik hüququ → redaktə forması, yoxdursa kart
   if(action==='cs-open-payments'){ await rwOpenPayments(id); return; }  // Ödənişlər ekranı hesabatın üstündə pəncərədə
   if(action==='ct-card'){ e.preventDefault(); await ctOpen(id, false); return; }
@@ -6584,7 +6380,6 @@ document.addEventListener('submit', async (e)=>{
   if(e.target.id==='cd-op-form'){ e.preventDefault(); await withButtonLoading(submitBtn, ()=>submitCdOp(e.target)); }
   if(e.target.id==='lk-type-form' || e.target.id==='lk-value-form'){ e.preventDefault(); await withButtonLoading(submitBtn, ()=>submitLookupForm(e.target)); }
   if(e.target.id==='password-form'){ e.preventDefault(); await withButtonLoading(submitBtn, ()=>submitChangePassword(e.target)); }
-  if(e.target.id==='creport-form'){ e.preventDefault(); await withButtonLoading(submitBtn, ()=>submitCollectorReportForm(e.target)); }
   if(e.target.id==='payment-edit-form'){ e.preventDefault(); await withButtonLoading(submitBtn, ()=>submitPaymentEdit(e.target)); }
   if(e.target.id==='period-close-form'){ e.preventDefault(); await withButtonLoading(submitBtn, ()=>submitPeriodClose(e.target)); }
   if(e.target.id==='period-reopen-form'){ e.preventDefault(); await withButtonLoading(submitBtn, ()=>submitPeriodReopen(e.target)); }
@@ -6595,6 +6390,10 @@ document.addEventListener('submit', async (e)=>{
 });
 // "Mal qaytarılması" işarəsi dəyişəndə ödəniş blokunun görünüşünü yenilə
 document.addEventListener('change', (e)=>{
+  if(e.target && e.target.id==='simple-status'){   // Satıcılar/Təhsilatçılar/Kuratorlar: vəziyyət filtri (QAYDALAR 55)
+    const key=e.target.dataset.key; simpleStatus[key]=e.target.value; pageNum[key]=1;
+    const sv=document.getElementById('search-'+key); renderSimpleList(key, sv?sv.value:''); return;
+  }
   const t=e.target; if(!t) return;
   if(t.id==='qp-return'){ updateReturnToggleUi(t.checked); return; }
   if(t.id==='dash-period'){ dashSelId=t.value; ['dashMonth','dashRet','dashSnap'].forEach(k=>loadedCols.delete(k)); renderScreen(); return; }
@@ -6623,7 +6422,6 @@ document.addEventListener('change', (e)=>{
   if(t.id==='st-nov'){ smsTplNovChanged(); return; }
   if(t.form && t.form.id==='call-form' && (t.name==='elaqeNeticeId' || t.name==='danisiqNeticeId')){ clFormSync(t.form, true); return; }
   if(ds.cdfilter){ cdFilters[ds.cdfilter]=(t.type==='checkbox')?(t.checked?'1':''):t.value; refreshCompanyDebts(); return; }   // siyahı ekranı — dərhal
-  if(ds.crfilter){ crFilters[ds.crfilter]=t.value; updateReportDirty('collector-reports'); return; }
   if(ds.csfilter){ csFilters[ds.csfilter]=(t.type==='checkbox')?(t.checked?'1':''):t.value; updateReportDirty('contracts'); return; }   // Müqavilə axtarışı: yalnız «Axtar» ilə   // Təhsilat hesabatı filtrləri: yalnız «Axtar» ilə tətbiq olunur
   if(ds.uaScreen && ua.draft){ uaSetLevel(ds.uaScreen, Number(ds.lv), t.checked); return; }
   if(ds.uaExtra && ua.draft){ ua.draft.extras[ds.uaExtra]=t.checked; ua.msg=''; uaRefreshBar(); return; }
@@ -6643,7 +6441,7 @@ document.addEventListener('click', (e)=>{
 document.addEventListener('keydown', (e)=>{
   if(e.key!=='Enter') return;
   const ds=(e.target && e.target.dataset)||{};
-  const key=ds.ofilter!==undefined?'overdue':(ds.cfilter!==undefined?'collections':(ds.csfilter!==undefined?'contracts':(ds.crfilter!==undefined?'collector-reports':(ds.dsfilter!==undefined?'debtor-sales':(ds.mpfilter!==undefined?'monthly-plan':(ds.dpfilter!==undefined?'debt-payments':(ds.clofilter!==undefined?'calls-overdue':(ds.clhfilter!==undefined?'calls-history':(ds.rcfilter!==undefined?'report-calls':(ds.bcfilter!==undefined?'closing':(ds.enfilter!==undefined?'discounts':(ds.cpfilter!==undefined?'collector-plan':(ds.smfilter!==undefined?'sms':(ds.sbfilter!==undefined?'sms-bulk':(ds.fsfilter!==undefined?'field-sales':null)))))))))))))));
+  const key=ds.ofilter!==undefined?'overdue':(ds.cfilter!==undefined?'collections':(ds.csfilter!==undefined?'contracts':(ds.dsfilter!==undefined?'debtor-sales':(ds.mpfilter!==undefined?'monthly-plan':(ds.dpfilter!==undefined?'debt-payments':(ds.clofilter!==undefined?'calls-overdue':(ds.clhfilter!==undefined?'calls-history':(ds.rcfilter!==undefined?'report-calls':(ds.bcfilter!==undefined?'closing':(ds.enfilter!==undefined?'discounts':(ds.cpfilter!==undefined?'collector-plan':(ds.smfilter!==undefined?'sms':(ds.sbfilter!==undefined?'sms-bulk':(ds.fsfilter!==undefined?'field-sales':null))))))))))))));
   if(!key) return;
   e.preventDefault();
   if(ds.dpfilter!==undefined) dpFilters[ds.dpfilter]=e.target.value;
@@ -6666,15 +6464,12 @@ document.addEventListener('input', (e)=>{
   if(e.target && e.target.dataset && e.target.dataset.dmy){ dmyMask(e.target); return; }
   if(e.target && e.target.id==='st-metn'){ smsTplPreview(); return; }
   if(e.target && e.target.id==='sb-cust'){ smsBanCustSearch(e.target.value); return; }
-  if(e.target && e.target.dataset && e.target.dataset.crCalc){ crUpdateCalc(); return; }
   const dsf=e.target && e.target.dataset ? e.target.dataset.dsfilter : null;
   if(dsf){ dsFilters[dsf]=e.target.value; updateReportDirty('debtor-sales'); return; }
   if(e.target && e.target.id==='coll-msel-q'){ const q=e.target.value.trim().toLowerCase(); document.querySelectorAll('#coll-msel-panel .msel-item').forEach(it=>{ it.style.display=!q||it.dataset.l.includes(q)?'flex':'none'; }); return; }
   if(e.target && e.target.id==='cl-find'){ const v=e.target.value; clearTimeout(clFindTimer); clFindTimer=setTimeout(()=>clFindRun(v),250); return; }
   if(e.target && e.target.dataset && e.target.dataset.bcfilter){ bcFilters[e.target.dataset.bcfilter]=e.target.value; updateReportDirty('closing'); return; }
   if(e.target && e.target.dataset && e.target.dataset.clofilter){ clOF[e.target.dataset.clofilter]=e.target.value; updateReportDirty('calls-overdue'); return; }
-  const crf=e.target && e.target.dataset ? e.target.dataset.crfilter : null;
-  if(crf){ crFilters[crf]=e.target.value; updateReportDirty('collector-reports'); return; }
   const csf=e.target && e.target.dataset ? e.target.dataset.csfilter : null;
   if(csf && e.target.type!=='checkbox' && e.target.type!=='radio'){ csFilters[csf]=e.target.value; updateReportDirty('contracts'); return; }
   const of=e.target && e.target.dataset ? e.target.dataset.ofilter : null;
@@ -6691,21 +6486,13 @@ document.addEventListener('input', (e)=>{
     if(af==='q'){ clearTimeout(auditQTimer); auditQTimer=setTimeout(loadAuditPage,350); } else { loadAuditPage(); }
     return;
   }
-  if(e.target.id==='search-collector-reports'){
-    const v=e.target.value, q=v.length>=3?v:'';
-    pageNum['collector-reports']=1;
-    const {pageRows,totalPages,total}=paginateArr(crListFiltered(q),'collector-reports');
-    document.getElementById('tbody-collector-reports').innerHTML=crRowsHtml(pageRows);
-    document.getElementById('pagination-collector-reports').innerHTML=paginationHtml('collector-reports',totalPages,total);
-    return;
-  }
   const map={'search-salespeople':'salespeople','search-collectors':'collectors','search-curators':'curators','search-customers':'customers','search-contracts':'contracts'};
   const key=map[e.target.id];
   if(!key) return;
   const val=e.target.value;
   const q=val.length>=3 ? val.toLowerCase() : '';
   if(SIMPLE_META[key]){
-    const rows=state[key].filter(p=>!q || (p.kod+p.soyad+p.ad+p.ataAdi+(p.finKod||'')+(p.elaqeNomre1||'')).toLowerCase().includes(q));
+    const rows=simpleRowsFor(key, q);
     pageNum[key]=1;
     const {pageRows, totalPages, total}=paginateArr(rows, key);
     document.getElementById('tbody-'+key).innerHTML=renderSimpleRows(key, pageRows);

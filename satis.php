@@ -67,7 +67,7 @@ header('Content-Type: text/html; charset=utf-8');
 <body>
 <header><div><span class="who">Satış</span><b id="me"><?= htmlspecialchars($spName !== '' ? $spName : ($u['username'] ?? '')) ?></b></div><div style="display:flex;gap:8px;"><?php if (!empty($u['collectorId']) && authz_can($u, 'collector-mobile', 1)): ?><a href="tehsilat.php" id="to-coll">Təhsilat</a><?php endif; ?><a href="sifre.php">Şifrə</a><a href="logout.php">Çıxış</a></div></header>
 <?php if (!$canView): ?>
-  <main><div class="err">Bu ekrana girişiniz yoxdur. Admin ilə əlaqə saxlayın.</div></main>
+  <main><div class="err"><?php if (!empty($u['linkedLeft']['salesperson'])): ?>Satıcı kimi işdən çıxma tarixiniz (<?= htmlspecialchars(person_fmt($u['linkedLeft']['salesperson'])) ?>) keçib — mobil ekran bağlanıb. Admin ilə əlaqə saxlayın.<?php else: ?>Bu ekrana girişiniz yoxdur. Admin ilə əlaqə saxlayın.<?php endif; ?></div></main>
 </body></html>
 <?php exit; endif; ?>
 <main id="app"></main>

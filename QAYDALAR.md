@@ -349,3 +349,4 @@ Bu fayl brauzerdən açılmır (`.htaccess`). Yeni ekran/hesabat/skript əlavə 
    • İstifadə olunan satıcı/təhsilatçı/kuratoru silmək olmaz (409, istinadların sayı ilə) — çıxma tarixi yazılır. İstifadə olunmayan silinir.
    • Siyahılar: «İşə qəbul», «İşdən çıxma» sütunları, filtr İşləyənlər (defolt) / İşdən çıxanlar / Hamısı; yeni seçim siyahılarında (müqavilə satıcısı,
      təyinat, ödəniş ekranı) işləməyənlər yoxdur (seçilmiş qalırsa — «(işdən çıxıb)»). Hesabat filtrlərində hamı qalır. Log: sahələr adla.
+56. **Cari ay planı → Detallı: müqavilə tarixi** — ekranda № ilə eyni xanada, altında (dd.mm.yyyy); Excel «Detallı» vərəqində ayrıca «Müqavilə tarixi» sütunu (real tarix, №-dən sonra).

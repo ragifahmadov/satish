@@ -3607,7 +3607,8 @@ const MP_SUMMARY_COLUMNS=[
 function mpNoPct(){ return !!(mpR.applied && mpR.applied.planOnly==='pay'); }
 function mpSummaryColumns(){ return mpNoPct()?MP_SUMMARY_COLUMNS.filter(c=>c.xl!=='İcra %'):MP_SUMMARY_COLUMNS; }
 const MP_DETAIL_COLUMNS=[
-  {th:'<th>Müqavilə №</th>', xl:'Müqavilə №', type:'text', width:14, td:r=>`<td>${ctLinkHtml(r.id,r.nomre)}</td>`, val:r=>r.nomre},
+  {th:'<th>Müqavilə №<br>/ tarix</th>', xl:'Müqavilə №', type:'text', width:14, td:r=>`<td style="white-space:nowrap;">${ctLinkHtml(r.id,r.nomre)}<div class="muted" style="font-size:12px;">${r.tarix?fmtDate(r.tarix):'—'}</div></td>`, val:r=>r.nomre},
+  {xl:'Müqavilə tarixi', type:'date', width:13, val:r=>r.tarix||null},   // yalnız Excel (ekranda № ilə eyni xanada)
   {th:'<th>Status</th>', xl:'Status', type:'text', width:13, td:r=>`<td>${statusTagHtml(r.st)}</td>`, val:r=>statusName(r.st)},
   {th:'<th>Müştəri</th>', xl:'Müştəri (SAA)', type:'text', width:32, td:r=>`<td>${esc(r.cust||'—')}<div class="muted" style="font-size:12px;white-space:nowrap;">${esc(r.phone||'')}</div></td>`, val:r=>r.cust},
   {th:'<th>Əlaqə</th>', xl:'Əlaqə nömrəsi', type:'text', width:22, td:null, val:r=>r.phone},

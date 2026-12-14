@@ -44,6 +44,7 @@ function perm_screens() {
         'report-closing' => 'Hesabat: Bağlanan müqavilələr',
         'report-discounts' => 'Hesabat: Endirimlər',
         'report-collector-plan' => 'Hesabat: Təhsilatçılar üzrə plan',
+        'report-risky-nofin' => 'Hesabat: FİN-siz riskli müştərilər',
         'sales-import' => 'Aylıq satış idxalı',
         'periods' => 'Hesabat ayları (ayın bağlanması)',
         'sms-templates' => 'SMS şablonları',
@@ -65,6 +66,7 @@ function perm_extras() {
         'discount' => 'Endirim / borcun silinməsi',
         'sms-resend' => 'Uğursuz SMS-i yenidən göndərmək',
         'period-write' => 'Bağlanmış aya yazmaq (yeni ödəniş, satış idxalı)',
+        'fs-block-approve' => 'Bloklu mobil satışı təsdiq (istisna)',
     ];
 }
 
@@ -119,6 +121,8 @@ function perm_screen_needs() {
         'report-discounts' => ['collectors' => 'ref', 'lookup_types' => 'ref', 'lookup_values' => 'ref'],
         // Təhsilatçılar üzrə plan: sətirlər report-api.php-dən (təhsilatçı id + cəmlər); burada yalnız adlar
         'report-collector-plan' => ['collectors' => 'ref'],
+        // FİN-siz riskli müştərilər: sətirlər report-api.php-dən (əhatə serverdə); burada yalnız təhsilatçı adları (QAYDALAR 59)
+        'report-risky-nofin' => ['collectors' => 'ref', 'lookup_types' => 'ref', 'lookup_values' => 'ref'],
         // Aylıq satış idxalı: ayrıca səhifə (sales-import.php + sales-import-api.php) öz API-si ilə işləyir — ümumi siyahılara ehtiyac yoxdur.
         // Baxış = faylı yoxlamaq; Dəyişiklik = idxal etmək (api.php-dən keçmir: yazma və log sales-import-api.php-dədir)
         'sales-import' => [],

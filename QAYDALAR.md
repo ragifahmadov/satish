@@ -363,3 +363,26 @@ Bu fayl brauzerdən açılmır (`.htaccess`). Yeni ekran/hesabat/skript əlavə 
    • login.php?err= yalnız sistemin öz mesajlarını göstərir. Koddakı defolt admin parolu silinib (`ADMIN_INIT_PASSWORD` — yalnız admin yoxdursa).
    • Admin.php-də də şifrə ≥ 6 simvol. Əhatəli istifadəçi müqavilənin satıcısını yalnız öz əhatəsindəki satıcıya dəyişə bilər (4b).
    • `migrate.php`, `fix-qrafik*.php` silinib.
+58. **Mobil satış qaydaları** (`field_sales.php` → `fs_sale_block`, `fs_block_or_fail`; `satis-api.php`; `satis.php`): FİN-ə görə bazadakı BÜTÜN müştərilərin müqavilələri:
+   • statusu HAZIRDA «Məhkəmə» və ya «İcra» olan müqavilə varsa — satış OLMAZ (keçmişdə olub, indi Bağlı/başqa — sayılmır);
+   • açıq (Bağlı olmayan) müqavilədə 4-dən çox taksit ödənilməyibsə (qrafik borcu ÷ aylıq taksit > 4, bu günə görə) — satış OLMAZ (düz 4 — olar; yarımçıq/müddətsiz sayılmır);
+   • yoxlama: FİN yazılanda (lookup → `blocked`), OTP göndərilməzdən əvvəl (SMS getmir) və yazı anında; satıcıya ÜMUMİ mesaj «Bu müştəriyə satış etmək olmaz —
+     ofislə əlaqə saxlayın» (ad və səbəb göstərilmir), səbəb — logda `FIELD_SALE_BLOCKED` (№ ilə) və ofis kartında (`blockReasons`);
+   • satış + xidmət/çatdırılma > 800 AZN (`FS_WARN_AMOUNT`) — yalnız XƏBƏRDARLIQ: telefonda təsdiq ekranında, ofisdə siyahıda «800+» nişanı və kartda.
+   • Yalnız mobil satışa aiddir (ofisdə əl ilə müqavilə yaradılmasına təsir etmir).
+59. **FİN-siz müştəri: oxşar müştərilər, bağlama, təsdiqdə qadağa və istisna, «FİN-siz riskli müştərilər»** (`field_sales.php` → `fs_contract_risk`,
+   `fs_block_for_customers`, `fs_similar`, `fs_link`, `fs_approve`; `field-sales-api.php` op `similar` / `link` / `approve`; `report-api.php?report=risky-nofin`):
+   • Qayda (58) bir funksiyadadır (`fs_contract_risk`) — mobil satış, ofis təsdiqi və hesabat eyni qaydanı işlədir.
+   • Ofis kartı (FİN bazada yoxdursa): oxşar müştərilər — satışın nömrəsi ilə (son 9 rəqəm, avtomatik) və soyad + ad (+ ata adının başlanğıcı) ilə
+     (hərf ölçüsü fərqsiz). Yalnız istifadəçinin ƏHATƏSİNDƏKİ müştərilər göstərilir (`authz_customer_visible`), kənardakıların yalnız sayı.
+     Hər biri üçün qadağa səbəbləri; FİN-i başqa olan müştəri — «başqa şəxs», bağlanmır.
+   • «Bu müştəriyə bağla» (field-sales-review → Dəyişiklik): FİN-i boş müştərinin kartına satışın FİN-i yazılır, satış ona bağlanır
+     (`field_sales.customerId`). Rədd: əhatədən kənar (404), FİN-i fərqli, FİN artıq başqa müştəridə, satış artıq bağlanıb/yoxlanılıb (409).
+     Log: müştəri dəyişikliyi (FİN) + `FIELD_SALE_LINK`. Təsdiqdə bağlanmış müştəri götürülür; FİN-i dəyişmək olmaz (409).
+   • Təsdiq anında qadağa YENİDƏN yoxlanır (FİN üzrə, bağlanmış müştəri daxil). Qadağa varsa adi təsdiq 409 «Rəhbərlə əlaqə saxlayın» (+ `FIELD_SALE_BLOCKED`).
+     İstisna: ayrıca hüquq **«Bloklu mobil satışı təsdiq (istisna)»** (`fs-block-approve`, standart olaraq yalnız admin) VƏ səbəb (≥ 5 simvol) —
+     hüquqsuz 403 + ACCESS_DENIED. Səbəb `field_sales.blockOverride`-da, logda `FIELD_SALE_APPROVE` (dəyişikliklərdə «Qadağa istisnası») + `FIELD_SALE_OVERRIDE`.
+     Brauzerdə: hüquq yoxdursa «Təsdiq et» gizlidir (yalnız rahatlıq — nəzarət serverdədir).
+   • Hesabat **«FİN-siz riskli müştərilər»** (ekran açarı `report-risky-nofin`, öz hüququ): FİN-i boş, əhatədəki müqaviləsi qaydaya düşən müştərilər
+     (sətir = müştəri; filtr: təhsilatçı, səbəb). «Axtar» qaydası, Excel export + log. «FİN yaz» — müştəri forması hesabatın üstündə (52),
+     saxlayandan sonra hesabat yenilənir. Qeyd: telefonla oxşar, amma bağlanmamış müştərinin qadağası təsdiqi BLOKLAMIR (yalnız kartda göstərilir) — bağlamaq ofisin qərarıdır.

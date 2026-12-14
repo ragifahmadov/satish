@@ -43,6 +43,7 @@ $REPORTS = [
     'sms-bulk' => ['Toplu SMS — alıcılar', 'sms-bulk'],
     'sales-import' => ['Aylıq satış idxalı — yoxlama', 'sales-import'],   // fayl sales-import-api.php-də yaradılır (logu orada strikt yazılır)
     'collector-plan' => ['Təhsilatçılar üzrə plan', 'report-collector-plan'],
+    'risky-nofin' => ['FİN-siz riskli müştərilər', 'report-risky-nofin'],
 ];
 
 $in = json_decode(file_get_contents('php://input'), true);

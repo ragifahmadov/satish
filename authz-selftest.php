@@ -169,6 +169,16 @@ t('İşə qəbul / işdən çıxma: sahələr satıcı, təhsilatçı və kurato
 t('Hesabat «Təhsilatçılar üzrə plan»: hüquq açarı; yalnız təhsilatçı adları (müqavilə/ödəniş/gündəlik hesabat siyahısı yox)',
     authz_can(mk(['report-collector-plan' => 1]), 'report-collector-plan', 1) && authz_read_tier(mk(['report-collector-plan' => 1]), 'collectors') === 'ref'
     && authz_read_tier(mk(['report-collector-plan' => 1]), 'contracts') === null && authz_read_tier(mk(['report-collector-plan' => 1]), 'collector_reports') === null);
+t('Hesabat «FİN-siz riskli müştərilər»: hüquq açarı; müştəri/müqavilə siyahısı yox (sətirlər report-api.php-dən, əhatə ilə) (QAYDALAR 59)',
+    authz_can(mk(['report-risky-nofin' => 1]), 'report-risky-nofin', 1) && !authz_can(mk([]), 'report-risky-nofin', 1)
+    && authz_read_tier(mk(['report-risky-nofin' => 1]), 'customers') === null && authz_read_tier(mk(['report-risky-nofin' => 1]), 'contracts') === null);
+t('Bloklu mobil satışın istisna ilə təsdiqi — ayrıca hüquq (fs-block-approve), standart olaraq yoxdur; admində var (QAYDALAR 59)',
+    isset(perm_extras()['fs-block-approve']) && !authz_extra(mk(['field-sales-review' => 2]), 'fs-block-approve') && authz_extra(['role' => 'admin'], 'fs-block-approve')
+    && FS_OVERRIDE_EXTRA === 'fs-block-approve');
+t('Mobil satış qaydası (fs_contract_risk): Məhkəmə — qadağa; Bağlı — yox; 5 taksit — qadağa, 4 — yox',
+    (function () { $s = ['mehkeme' => 'M', 'icra' => 'I', 'bagli' => 'B']; $c = ['statusId' => 'N', 'muddet' => 10, 'meblag' => 1000, 'ilkinOdenis' => 0, 'tarix' => '2020-01-01'];
+        return fs_contract_risk(['statusId' => 'M'] + $c, 0, 0, $s, '2026-12-14')['court'] && fs_contract_risk(['statusId' => 'B'] + $c, 0, 0, $s, '2026-12-14')['late'] === null
+            && fs_contract_risk($c, 500, 0, $s, '2026-12-14')['late'] == 5 && fs_contract_risk($c, 600, 0, $s, '2026-12-14')['late'] === null; })());
 
 t('Borclu müştərilərə satışlar: hüquq açarı; yalnız satıcı/təhsilatçı adları (müqavilə/ödəniş siyahısı yox)', authz_can(mk(['report-debtor-sales' => 1]), 'report-debtor-sales', 1) && authz_read_tier(mk(['report-debtor-sales' => 1]), 'salespeople') === 'ref' && authz_read_tier(mk(['report-debtor-sales' => 1]), 'contracts') === null && authz_read_tier(mk(['report-debtor-sales' => 1]), 'payments') === null);
 t('Cari ay təhsilat planı: hüquq açarı; yalnız təhsilatçı adları (müqavilə/ödəniş siyahısı yox)', authz_can(mk(['report-monthly-plan' => 1]), 'report-monthly-plan', 1) && authz_read_tier(mk(['report-monthly-plan' => 1]), 'collectors') === 'ref' && authz_read_tier(mk(['report-monthly-plan' => 1]), 'contracts') === null && authz_read_tier(mk(['report-monthly-plan' => 1]), 'payments') === null);

@@ -105,8 +105,12 @@ const S={view:'form', fin:'', phone:'', satis:'', xidmet:'', photo:null, photoIn
 const app=document.getElementById('app');
 let lookTimer=null, lookReq=0;
 
+const WARN_AMOUNT=800;   // satış + xidmət bundan çoxdursa — xəbərdarlıq (serverdə FS_WARN_AMOUNT; QAYDALAR 58)
+// Qadağa (məhkəmə/İcra statusu və ya 4-dən çox ödənilməmiş taksit) — səbəbi satıcıya göstərilmir; server də yoxlayır
+function isBlocked(){ return !!(S.look && S.look.blocked && S.lookFor.split('|')[0]===normFin(S.fin)); }
 function warningsHtml(){
   const L=S.look; if(!L) return S.lookErr?`<div class="err">${esc(S.lookErr)}</div>`:'';
+  if(isBlocked()) return `<div class="err" id="w-blocked">⛔ ${esc(L.msg||'Bu müştəriyə satış etmək olmaz — ofislə əlaqə saxlayın.')}</div>`;
   if(!L.found) return `<div class="okb">Bu FİN bazada yoxdur — yeni müştəri.</div>`;
   let h=`<div class="okb">Bazada: <b>${esc(L.name)}</b>${L.many?' <span class="muted">(bu FİN ilə bir neçə müştəri var)</span>':''}</div>`;
   if(L.overdue>0.009) h+=`<div class="warn" id="w-overdue">⚠ Müştərinin gecikmiş borcu var: <b>${fmtMoney(L.overdue)}</b> (${L.overdueContracts} müqavilə).</div>`;
@@ -147,7 +151,7 @@ function renderForm(){
     ${S.formErr?`<div class="err" id="form-err">${esc(S.formErr)}</div>`:''}
     <button class="btn btn-primary" id="next-btn" data-act="to-confirm">Davam et</button>`;
 }
-function refreshWarns(){ const w=document.getElementById('warns'); if(w) w.innerHTML=warningsHtml(); }
+function refreshWarns(){ if(S.view==='confirm'){ render(); return; } const w=document.getElementById('warns'); if(w) w.innerHTML=warningsHtml(); }
 function refreshLoc(){ const l=document.getElementById('loc'); if(l) l.innerHTML=locHtml(); }
 async function lookup(){
   const fin=normFin(S.fin);
@@ -204,6 +208,7 @@ function toConfirm(){
   else if(!S.photo) e='Şəxsiyyət vəsiqəsinin ön tərəfinin şəklini çəkin.';
   else if(!S.products.length) e='Malın şəklini çəkin (ən az 1).';
   else if(!S.loc) e='Konum alınmayıb — telefonda konumu açın və «Yenidən cəhd» basın.';
+  else if(isBlocked()) e=S.look.msg||'Bu müştəriyə satış etmək olmaz — ofislə əlaqə saxlayın.';
   if(e){ S.formErr=e; render(); return; }
   S.formErr=''; S.sendErr='';
   // clientId: məlumat dəyişməyibsə eyni qalır (göndərilmiş OTP keçərli qalır); dəyişibsə — yeni satış, yeni kod lazımdır
@@ -223,11 +228,12 @@ function renderConfirm(){
       <span>Konum</span><b>±${Math.round(S.loc.acc||0)} m</b></div>
       <div class="gap"></div><div class="photo"><img src="${S.photo}" alt=""><div class="muted">Vəsiqənin ön tərəfi</div></div>
       <div class="gap"></div><div class="muted" style="margin-bottom:6px;">Malın şəkli (${S.products.length})</div><div class="prods" id="c-prods">${S.products.map(src=>`<div class="prod"><img src="${src}" alt=""></div>`).join('')}</div></div>
+    ${p.satis+p.xidmet>WARN_AMOUNT?`<div class="warn" id="w-amount">⚠ Məbləğ ${WARN_AMOUNT} AZN-dən çoxdur (${fmtMoney(p.satis+p.xidmet)}). Satış ofisdə xüsusi yoxlanacaq.</div>`:''}
     <div id="warns">${warningsHtml()}</div>
-    ${otpHtml()}
+    ${isBlocked()?'':`${otpHtml()}
     <div class="warn" style="background:var(--bg);color:var(--muted);">Təsdiqdən sonra satışı dəyişmək mümkün olmayacaq. Satışı ofis yoxlayacaq.</div>
     ${S.sendErr?`<div class="err" id="send-err">${esc(S.sendErr)}</div>`:''}
-    <button class="btn btn-primary" id="confirm-btn" data-act="send"${S.sending||!otpReady()?' disabled':''}>${S.sending?'Göndərilir…':(S.otp.skip?'OTP-siz təsdiq et':'Təsdiq et')}</button>
+    <button class="btn btn-primary" id="confirm-btn" data-act="send"${S.sending||!otpReady()?' disabled':''}>${S.sending?'Göndərilir…':(S.otp.skip?'OTP-siz təsdiq et':'Təsdiq et')}</button>`}
     <div class="gap"></div><button class="btn btn-ghost" data-act="back"${S.sending?' disabled':''}>Geri</button>`;
 }
 /* ---- OTP: müştərinin təsdiq kodu (kodu server yaradır və göndərir; satıcı kodu görmür) ---- */

@@ -38,6 +38,7 @@ $REPORT_SCREENS = [
     'closing' => 'report-closing',
     'discounts' => 'report-discounts',
     'sms' => 'report-sms',
+    'risky-nofin' => 'report-risky-nofin',   // Hesabat: FİN-siz riskli müştərilər (QAYDALAR 59)
     'collector-plan' => 'report-collector-plan',   // Hesabat: Təhsilatçılar üzrə plan (əvvəl «Təhsilatçı hesabatları» ekranının tabı idi)
 ];
 
@@ -704,6 +705,58 @@ if ($report === 'discounts') {
     }
     header('Server-Timing: total;dur=' . round((microtime(true) - $t0) * 1000, 1));
     echo json_encode(['rows' => $rows, 'from' => $from, 'to' => $to], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+    exit;
+}
+
+/* ---------- FİN-siz riskli müştərilər (QAYDALAR 59) ----------
+   FİN-i boş olan müştərilər, əgər (əhatədəki) müqavilələrindən birinin statusu HAZIRDA Məhkəmə/İcra-dırsa və ya açıq müqavilədə
+   4-dən çox taksit ödənilməyibsə (mobil satış qadağası ilə EYNİ qayda — fs_contract_risk). Məqsəd: FİN-i kartda doldurmaq ki,
+   mobil satışda qadağa işləsin. Sətir = müştəri. Filtr: tehsilatci (riskli müqavilənin hazırkı təhsilatçısı; uuid | __none__), nov (court | late). */
+if ($report === 'risky-nofin') {
+    $g = function ($k) { return trim((string) ($_GET[$k] ?? '')); };
+    $teh = $g('tehsilatci');
+    if ($teh !== '' && $teh !== '__none__' && !preg_match('/^[0-9a-fA-F-]{36}$/', $teh)) { fail(400, 'Seçim düzgün deyil (tehsilatci)'); }
+    $nov = $g('nov');
+    if (!in_array($nov, ['', 'court', 'late'], true)) { fail(400, 'Növ filtri düzgün deyil'); }
+    $sids = contract_status_ids($pdo);
+    $today = baku_today();
+    [$cSql, $params] = authz_contract_scope($ctx, 'c', 'rn');
+    $noFin = "(cu.finKod IS NULL OR TRIM(cu.finKod) = '')";
+    $st = $pdo->prepare("SELECT c.id, c.nomre, c.tarix, c.customerId, c.currentCollectorId, c.meblag, c.ilkinOdenis, c.muddet, c.statusId,
+            cu.soyad, cu.ad, cu.ataAdi, cu.elaqeNomre1, cu.elaqeNomre2
+        FROM contracts c JOIN customers cu ON cu.id = c.customerId WHERE $cSql AND $noFin");
+    $st->execute($params);
+    $contracts = $st->fetchAll();
+    $ps = $pdo->prepare("SELECT p.contractId,
+            COALESCE(SUM(CASE WHEN p.emeliyyatNovu = 'Geri qaytarma' THEN 0 ELSE p.meblag END), 0) AS paid,
+            COALESCE(SUM(CASE WHEN p.emeliyyatNovu = 'Geri qaytarma' THEN -p.meblag ELSE 0 END), 0) AS ret
+        FROM payments p WHERE p.contractId IN (SELECT c.id FROM contracts c JOIN customers cu ON cu.id = c.customerId WHERE $cSql AND $noFin) GROUP BY p.contractId");
+    $ps->execute($params);
+    $sums = [];
+    foreach ($ps->fetchAll() as $x) $sums[(string) $x['contractId']] = [(float) $x['paid'], (float) $x['ret']];
+    $by = [];
+    foreach ($contracts as $c) {
+        [$paid, $ret] = $sums[(string) $c['id']] ?? [0.0, 0.0];
+        $k = fs_contract_risk($c, $paid, $ret, $sids, $today);
+        if (!$k['court'] && $k['late'] === null) continue;
+        if ($nov === 'court' && !$k['court']) continue;
+        if ($nov === 'late' && $k['late'] === null) continue;
+        $col = (string) ($c['currentCollectorId'] ?? '');
+        if ($teh !== '' && ($teh === '__none__' ? $col !== '' : $col !== $teh)) continue;
+        $cid = (string) $c['customerId'];
+        if (!isset($by[$cid])) $by[$cid] = ['id' => $cid, 'name' => audit_full_name($c), 'tel' => array_values(array_filter([(string) $c['elaqeNomre1'], (string) $c['elaqeNomre2']], 'strlen')),
+            'items' => [], 'court' => 0, 'late' => 0, 'maxLate' => 0, 'sched' => 0.0, 'cols' => []];
+        $b = &$by[$cid];
+        $b['items'][] = ['cid' => (string) $c['id'], 'no' => (string) $c['nomre'], 'tarix' => (string) $c['tarix'], 'st' => (string) ($c['statusId'] ?? ''),
+            'court' => $k['court'], 'late' => $k['late'], 'sched' => $k['sched'], 'col' => $col];
+        if ($k['court']) $b['court']++; else { $b['late']++; $b['maxLate'] = max($b['maxLate'], $k['late']); $b['sched'] = round($b['sched'] + $k['sched'], 2); }
+        if ($col !== '' && !in_array($col, $b['cols'], true)) $b['cols'][] = $col;
+        unset($b);
+    }
+    $rows = array_values($by);
+    usort($rows, function ($a, $b) { return ($b['court'] <=> $a['court']) ?: ($b['maxLate'] <=> $a['maxLate']) ?: strcmp($a['name'], $b['name']); });
+    header('Server-Timing: total;dur=' . round((microtime(true) - $t0) * 1000, 1));
+    echo json_encode(['rows' => $rows, 'today' => $today, 'lateMonths' => FS_BLOCK_LATE_MONTHS], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
     exit;
 }
 

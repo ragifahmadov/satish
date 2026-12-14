@@ -40,7 +40,7 @@ function fs_ensure($pdo) {
         expiresAt DATETIME NOT NULL, sends INT NOT NULL, attempts INT NOT NULL, status VARCHAR(10) NOT NULL, metnMasked TEXT NULL, metnSha256 CHAR(64) NULL,
         providerId VARCHAR(40) NULL, verifiedAt DATETIME NULL, fieldSaleId CHAR(36) NULL"
         . ($my ? ", UNIQUE KEY uq_fso_client (clientId)" : ", UNIQUE (clientId)") . ")" . $cs);
-    foreach (['otpStatus' => 'VARCHAR(10) NULL', 'otpId' => 'CHAR(36) NULL', 'otpVerifiedAt' => 'DATETIME NULL', 'otpSkipReason' => 'VARCHAR(255) NULL'] as $col => $def) {
+    foreach (['otpStatus' => 'VARCHAR(10) NULL', 'otpId' => 'CHAR(36) NULL', 'otpVerifiedAt' => 'DATETIME NULL', 'otpSkipReason' => 'VARCHAR(255) NULL', 'blockOverride' => 'VARCHAR(255) NULL'] as $col => $def) {
         try { $pdo->query("SELECT $col FROM field_sales WHERE 1 = 0"); }
         catch (Throwable $e) { $pdo->exec("ALTER TABLE field_sales ADD COLUMN $col $def"); }
     }
@@ -160,16 +160,81 @@ function fs_customer_overdue($pdo, $customerId) {
     return [round($sum, 2), $n];
 }
 
+/* ---- Satış qadağası və məbləğ xəbərdarlığı (QAYDALAR 58) ----
+   FİN-ə görə bazadakı BÜTÜN müştərilərin müqavilələri yoxlanır:
+   1) statusu HAZIRDA «Məhkəmə» və ya «İcra» olan müqavilə varsa — satış olmaz;
+   2) açıq (Bağlı olmayan) müqavilədə 4-dən çox taksit ödənilməyibsə (qrafik borcu ÷ aylıq taksit > 4, bu günə görə) — satış olmaz.
+   Satıcıya ümumi mesaj (FS_BLOCK_MSG), səbəb — logda (FIELD_SALE_BLOCKED) və ofisdə.
+   3) satış + xidmət/çatdırılma > 800 AZN — yalnız xəbərdarlıq (telefonda və ofis kartında). */
+const FS_BLOCK_MSG = 'Bu müştəriyə satış etmək olmaz — ofislə əlaqə saxlayın.';
+const FS_BLOCK_LATE_MONTHS = 4;
+const FS_WARN_AMOUNT = 800;
+// Bir müqavilənin risk qiyməti (eyni qayda mobil satışda, ofis təsdiqində və «FİN-siz riskli müştərilər» hesabatında).
+// $paid, $ret — contract_status_sums mənasında; $sids — contract_status_ids. Qaytarır: ['court' => bool, 'late' => ödənilməmiş taksit sayı (float) | null, 'sched' => qrafik borcu]
+function fs_contract_risk($c, $paid, $ret, $sids, $today) {
+    $sid = (string) ($c['statusId'] ?? '');
+    $court = array_values(array_filter([(string) ($sids['mehkeme'] ?? ''), (string) ($sids['icra'] ?? '')]));
+    if ($sid !== '' && in_array($sid, $court, true)) return ['court' => true, 'late' => null, 'sched' => 0.0];
+    $bid = (string) ($sids['bagli'] ?? '');
+    $m = (int) $c['muddet'];
+    if (($bid !== '' && $sid === $bid) || $m <= 0) return ['court' => false, 'late' => null, 'sched' => 0.0];   // bağlı / yarımçıq — qrafik yoxdur
+    $monthly = max(0, ((float) $c['meblag'] - $ret - (float) $c['ilkinOdenis']) / $m);
+    if ($monthly < 0.01) return ['court' => false, 'late' => null, 'sched' => 0.0];
+    $sched = max(0, $monthly * schedule_due_count($c['tarix'], $m, $today) - $paid);
+    $n = $sched / $monthly;
+    return ['court' => false, 'late' => $n > FS_BLOCK_LATE_MONTHS + 1e-6 ? round($n, 1) : null, 'sched' => round($sched, 2)];
+}
+// Müştəri id-ləri üzrə qadağa. Qaytarır: ['blocked' => bool, 'reasons' => [mətnlər], 'court' => [№], 'late' => [[№, taksit sayı]]]
+function fs_block_for_customers($pdo, array $cids) {
+    $out = ['blocked' => false, 'reasons' => [], 'court' => [], 'late' => []];
+    $cids = array_values(array_unique(array_filter(array_map('strval', $cids), 'strlen')));
+    if (!$cids) return $out;
+    $sids = contract_status_ids($pdo);
+    $in = implode(',', array_fill(0, count($cids), '?'));
+    $st = $pdo->prepare("SELECT id, nomre, tarix, meblag, ilkinOdenis, muddet, statusId FROM contracts WHERE customerId IN ($in)");
+    $st->execute($cids);
+    $today = baku_today();
+    foreach ($st->fetchAll() as $c) {
+        [$paid, $ret] = contract_status_sums($pdo, $c['id']);
+        $k = fs_contract_risk($c, $paid, $ret, $sids, $today);
+        if ($k['court']) $out['court'][] = (string) $c['nomre'];
+        elseif ($k['late'] !== null) $out['late'][] = [(string) $c['nomre'], $k['late']];
+    }
+    if ($out['court']) $out['reasons'][] = 'Məhkəmə/İcra statusunda müqavilə: ' . implode(', ', $out['court']);
+    if ($out['late']) $out['reasons'][] = FS_BLOCK_LATE_MONTHS . '-dən çox taksit ödənilməyib: ' . implode(', ', array_map(fn($x) => $x[0] . ' (' . str_replace('.', ',', (string) $x[1]) . ')', $out['late']));
+    $out['blocked'] = (bool) $out['reasons'];
+    return $out;
+}
+// FİN-ə görə bazadakı BÜTÜN müştərilər üzrə qadağa
+function fs_sale_block($pdo, $fin) {
+    $ids = $pdo->prepare("SELECT id FROM customers WHERE UPPER(REPLACE(finKod, ' ', '')) = ?");
+    $ids->execute([$fin]);
+    return fs_block_for_customers($pdo, array_column($ids->fetchAll(), 'id'));
+}
+// Qadağa varsa: loga yazır (səbəb ilə) və satıcıya ümumi mesajla 409
+function fs_block_or_fail($pdo, $fin, $stage) {
+    $b = fs_sale_block($pdo, $fin);
+    if (!$b['blocked']) return;
+    try {
+        audit_event($pdo, 'FIELD_SALE_BLOCKED', 'Mobil satış qadağan edildi (' . $stage . '): FİN ' . $fin . ' — ' . implode('; ', $b['reasons']), ['entity' => 'field_sales', 'entityLabel' => $fin]);
+    } catch (Throwable $e) { error_log('fs_block audit: ' . $e->getMessage()); }
+    fail(409, FS_BLOCK_MSG);
+}
+
 // Yazmazdan əvvəl göstəriləcək yoxlama (xəbərdarlıqlar). $phone — daxil edilmiş nömrə (fərq üçün), boş ola bilər.
-function fs_lookup($pdo, $fin, $phone) {
+// $office=true — ofis kartı üçün: qadağanın səbəbi də qaytarılır; satıcıya isə yalnız ümumi mesaj (QAYDALAR 58)
+function fs_lookup($pdo, $fin, $phone, $office = false) {
     $cu = fs_customer_by_fin($pdo, $fin);
     if (!$cu) return ['found' => false];
+    $blk = fs_sale_block($pdo, $fin);
+    if ($blk['blocked'] && !$office) return ['found' => true, 'blocked' => true, 'msg' => FS_BLOCK_MSG];
     [$od, $odn] = fs_customer_overdue($pdo, $cu['id']);
     $p1 = fs_norm_phone($cu['elaqeNomre1'] ?? '');
     $np = fs_norm_phone($phone);
     $cur = trim((string) ($cu['elaqeNomre1'] ?? ''));
     return ['found' => true, 'name' => audit_full_name($cu), 'overdue' => $od, 'overdueContracts' => $odn,
-        'phoneDiff' => $np !== '' && $cur !== '' && $p1 !== $np, 'phoneMasked' => $cur !== '' ? fs_mask_phone($cur) : '', 'many' => (int) $cu['_count'] > 1];
+        'phoneDiff' => $np !== '' && $cur !== '' && $p1 !== $np, 'phoneMasked' => $cur !== '' ? fs_mask_phone($cur) : '', 'many' => (int) $cu['_count'] > 1]
+        + ($office ? ['blockReasons' => $blk['reasons']] : []);
 }
 
 // Şəkil: data URL (image/jpeg | image/png, base64) → [mime, base64, size, w, h] və ya xəta mətni (string)
@@ -317,6 +382,8 @@ function fs_review_row($pdo, $r) {
         'contractNo' => (string) ($r['cNomre'] ?? ''), 'incomplete' => (string) ($r['contractId'] ?? '') !== '' && (trim((string) ($r['cNomre'] ?? '')) === '' || (int) ($r['cMuddet'] ?? 0) <= 0),
         'lat' => (float) $r['lat'], 'lng' => (float) $r['lng'], 'acc' => $r['accuracy'] !== null ? (int) $r['accuracy'] : null,
         'overdueAtSale' => $r['overdue'] !== null ? (float) $r['overdue'] : null,
+        'overLimit' => round((float) $r['satis'] + (float) $r['xidmet'], 2) > FS_WARN_AMOUNT,   // 800 AZN-dən çox (QAYDALAR 58)
+        'blockOverride' => (string) ($r['blockOverride'] ?? ''),
         'reviewedAt' => $rv, 'reviewedBy' => (string) ($r['reviewedBy'] ?? ''), 'rejectReason' => (string) ($r['rejectReason'] ?? ''),
         'otp' => (string) ($r['otpStatus'] ?? ''), 'otpSkipReason' => (string) ($r['otpSkipReason'] ?? ''),
         'otpAt' => !empty($r['otpVerifiedAt']) ? (new DateTime($r['otpVerifiedAt'], new DateTimeZone('UTC')))->setTimezone(new DateTimeZone('Asia/Baku'))->format('Y-m-d H:i:s') : ''];
@@ -335,6 +402,92 @@ function fs_op_begin($label) {
     $op = make_uuid();
     $_SERVER['HTTP_X_OP_ID'] = $op; $_SERVER['HTTP_X_OP_LABEL'] = rawurlencode($label);
     return $op;
+}
+
+/* ---- Oxşar müştərilər və «Bu müştəriyə bağla» (QAYDALAR 59) ----
+   FİN bazada yoxdursa, eyni adam FİN-siz qeydə alınmış ola bilər. Ofis kartında:
+   * telefonla (avtomatik, satışın nömrəsi — son 9 rəqəm) və soyad + ad (+ ata adı, yazılıbsa) ilə axtarış;
+   * yalnız istifadəçinin ƏHATƏSİNDƏKİ müştərilər göstərilir (authz_contract_scope / createdBy); kənardakıların yalnız SAYI;
+   * hər tapılan müştəri üçün qadağa səbəbləri (fs_block_for_customers) — ofis görür;
+   * «Bu müştəriyə bağla»: FİN-i boş olan müştərinin kartına satışın FİN-i yazılır, satış ona bağlanır (log: müştəri dəyişikliyi + FIELD_SALE_LINK).
+     Bundan sonra təsdiqdə qadağa yoxlaması həmin müştərinin müqavilələrini də əhatə edir. */
+const FS_SIMILAR_MAX = 20;
+function fs_similar($pdo, $ctx, $r, $soyad, $ad, $ata) {
+    $soyad = trim((string) $soyad); $ad = trim((string) $ad); $ata = trim((string) $ata);
+    $where = []; $p = [];
+    $msisdn = sms_msisdn((string) $r['phone']);
+    if ($msisdn !== '') {
+        $d9 = substr($msisdn, 3);
+        $clean = function ($col) { return "REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE($col,''),' ',''),'-',''),'(',''),')',''),'+','')"; };
+        $where[] = '(' . $clean('cu.elaqeNomre1') . ' LIKE :ph1 OR ' . $clean('cu.elaqeNomre2') . ' LIKE :ph2)';
+        $p[':ph1'] = '%' . $d9; $p[':ph2'] = '%' . $d9;
+    }
+    if ($soyad !== '' && $ad !== '') {
+        $w = 'LOWER(TRIM(cu.soyad)) = :sy AND LOWER(TRIM(cu.ad)) = :ad';
+        $p[':sy'] = mb_strtolower($soyad); $p[':ad'] = mb_strtolower($ad);
+        if ($ata !== '') { $w .= ' AND LOWER(TRIM(cu.ataAdi)) LIKE :ata'; $p[':ata'] = addcslashes(mb_strtolower($ata), '%_\\') . '%'; }
+        $where[] = '(' . $w . ')';
+    }
+    if (!$where) return ['rows' => [], 'hidden' => 0, 'byName' => false];
+    $st = $pdo->prepare("SELECT cu.id, cu.soyad, cu.ad, cu.ataAdi, cu.finKod, cu.elaqeNomre1, cu.elaqeNomre2, cu.createdBy FROM customers cu
+        WHERE (" . implode(' OR ', $where) . ") ORDER BY cu.soyad, cu.ad LIMIT 200");
+    $st->execute($p);
+    $rows = []; $hidden = 0;
+    foreach ($st->fetchAll() as $cu) {
+        if (!authz_customer_visible($pdo, $ctx, $cu['id'])) { $hidden++; continue; }
+        if (count($rows) >= FS_SIMILAR_MAX) continue;
+        $fin = fs_norm_fin($cu['finKod'] ?? '');
+        $by = [];
+        $n1 = sms_msisdn((string) $cu['elaqeNomre1']); $n2 = sms_msisdn((string) $cu['elaqeNomre2']);
+        if ($msisdn !== '' && ($n1 === $msisdn || $n2 === $msisdn)) $by[] = 'telefon';
+        if ($soyad !== '' && $ad !== '' && mb_strtolower(trim((string) $cu['soyad'])) === mb_strtolower($soyad) && mb_strtolower(trim((string) $cu['ad'])) === mb_strtolower($ad)) $by[] = 'ad';
+        if (!$by) $by[] = 'telefon';
+        $cn = $pdo->prepare("SELECT nomre FROM contracts WHERE customerId = ? ORDER BY tarix DESC"); $cn->execute([$cu['id']]);
+        $blk = fs_block_for_customers($pdo, [$cu['id']]);
+        $rows[] = ['id' => $cu['id'], 'name' => audit_full_name($cu), 'fin' => $fin, 'phones' => array_values(array_filter([(string) $cu['elaqeNomre1'], (string) $cu['elaqeNomre2']], 'strlen')),
+            'by' => $by, 'contracts' => array_values(array_filter(array_column($cn->fetchAll(), 'nomre'), 'strlen')),
+            'blocked' => $blk['blocked'], 'blockReasons' => $blk['reasons'],
+            'canLink' => $fin === '' && $r['status'] === 'new' && (string) ($r['customerId'] ?? '') === ''];
+    }
+    return ['rows' => $rows, 'hidden' => $hidden, 'byName' => $soyad !== '' && $ad !== ''];
+}
+
+function fs_link($pdo, $ctx, $id, $customerId, $finIn) {
+    global $SCHEMA;
+    $r = fs_review_get($pdo, $ctx, $id);
+    if (!$r) fail(404, 'Satış tapılmadı və ya əhatənizdə deyil.');
+    if ($r['status'] !== 'new') fail(409, 'Bu satış artıq ' . mb_strtolower(FS_STATUS[$r['status']] ?? $r['status']) . '.');
+    if ((string) ($r['customerId'] ?? '') !== '') fail(409, 'Satış artıq müştəriyə bağlanıb.');
+    $fin = $finIn === null || trim((string) $finIn) === '' ? $r['fin'] : fs_norm_fin($finIn);
+    if (!fs_valid_fin($fin)) fail(400, 'FİN 7 simvol olmalıdır (latın hərfləri və rəqəmlər).');
+    if (!preg_match('/^[0-9a-fA-F-]{36}$/', (string) $customerId) || !authz_customer_visible($pdo, $ctx, $customerId)) fail(404, 'Müştəri tapılmadı və ya əhatənizdə deyil.');
+    $ex = fs_customer_by_fin($pdo, $fin);
+    if ($ex && $ex['id'] !== $customerId) fail(409, 'Bu FİN artıq bazada başqa müştəridədir — bağlamaq lazım deyil, təsdiqdə həmin müştəri götürüləcək.');
+    $op = fs_op_begin('Sahə satışının müştəriyə bağlanması');
+    $pdo->beginTransaction();
+    try {
+        $cs = $pdo->prepare("SELECT * FROM customers WHERE id = ?" . ($pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '')); $cs->execute([$customerId]);
+        $row = $cs->fetch();
+        if (!$row) throw new RuntimeException('Müştəri tapılmadı.');
+        $old = row_out($row, $SCHEMA['customers']);
+        $cur = fs_norm_fin($old['finKod'] ?? '');
+        if ($cur !== '' && $cur !== $fin) throw new RuntimeException('Bu müştərinin FİN-i fərqlidir (' . $cur . ') — bağlamaq olmaz.');
+        if ($cur === '') {
+            $pdo->prepare("UPDATE customers SET finKod = ? WHERE id = ?")->execute([$fin, $customerId]);
+            $cs = $pdo->prepare("SELECT * FROM customers WHERE id = ?"); $cs->execute([$customerId]);
+            audit_log_update($pdo, 'customers', $SCHEMA['customers'], $old, row_out($cs->fetch(), $SCHEMA['customers']));
+        }
+        $u = $pdo->prepare("UPDATE field_sales SET customerId = ?, fin = ? WHERE id = ? AND status = 'new' AND (customerId IS NULL OR customerId = '')");
+        $u->execute([$customerId, $fin, $r['id']]);
+        if ($u->rowCount() !== 1) throw new RuntimeException('Satış artıq dəyişib — yeniləyin.');
+        $name = audit_full_name($old);
+        $ch = [['l' => 'Müştəri', 'n' => $name], ['l' => 'Müştərinin FİN-i', 'o' => $cur, 'n' => $fin]];
+        if ($fin !== $r['fin']) $ch[] = ['l' => 'FİN (yoxlayıcı düzəltdi)', 'o' => $r['fin'], 'n' => $fin];
+        audit_insert($pdo, ['action' => 'FIELD_SALE_LINK', 'entity' => 'field_sales', 'entityId' => $r['id'], 'entityLabel' => 'FİN ' . $fin . ' — ' . sms_money($r['satis']) . ' ₼',
+            'summary' => 'Sahə satışı mövcud müştəriyə bağlandı: ' . $name . ' (FİN ' . $fin . ($cur === '' ? ' karta yazıldı' : '') . ')', 'changes' => $ch]);
+        $pdo->commit();
+    } catch (Throwable $e) { if ($pdo->inTransaction()) $pdo->rollBack(); if ($e instanceof RuntimeException) fail(409, $e->getMessage()); throw $e; }
+    return fs_review_row($pdo, fs_review_get($pdo, $ctx, $id));
 }
 
 function fs_reject($pdo, $ctx, $id, $reason) {
@@ -356,13 +509,37 @@ function fs_reject($pdo, $ctx, $id, $reason) {
     return fs_review_row($pdo, fs_review_get($pdo, $ctx, $id));
 }
 
-function fs_approve($pdo, $ctx, $id, $finIn) {
+// Təsdiq. Qadağa (fs_sale_block — FİN üzrə, bağlanmış müştəri daxil) varsa: adi təsdiq olmur («ofislə/rəhbərlə əlaqə»);
+// istisna yalnız «Bloklu mobil satışı təsdiq» (fs-block-approve) hüququ ilə VƏ səbəb yazılaraq (QAYDALAR 59).
+const FS_OVERRIDE_EXTRA = 'fs-block-approve';
+function fs_approve($pdo, $ctx, $id, $finIn, $override = null) {
     global $SCHEMA;
     $r = fs_review_get($pdo, $ctx, $id);
     if (!$r) fail(404, 'Satış tapılmadı və ya əhatənizdə deyil.');
     if ($r['status'] !== 'new') fail(409, 'Bu satış artıq ' . mb_strtolower(FS_STATUS[$r['status']] ?? $r['status']) . '.');
     $fin = $finIn === null || trim((string) $finIn) === '' ? $r['fin'] : fs_norm_fin($finIn);
     if (!fs_valid_fin($fin)) fail(400, 'FİN 7 simvol olmalıdır (latın hərfləri və rəqəmlər).');
+    if ((string) ($r['customerId'] ?? '') !== '') {   // əvvəlcədən müştəriyə bağlanıb — FİN həmin müştərininki olmalıdır
+        $lc = $pdo->prepare("SELECT finKod FROM customers WHERE id = ?"); $lc->execute([$r['customerId']]);
+        $lf = $lc->fetchColumn();
+        if ($lf === false || fs_norm_fin($lf) !== $fin) fail(409, 'Satış bağlandığı müştərinin FİN-i ilə uyğun gəlmir — FİN-i dəyişməyin.');
+    }
+    $blk = fs_sale_block($pdo, $fin);
+    $ovr = '';
+    if ($blk['blocked']) {
+        $ovr = trim((string) $override);
+        if ($ovr === '') {
+            try { audit_event($pdo, 'FIELD_SALE_BLOCKED', 'Sahə satışının təsdiqi dayandırıldı: FİN ' . $fin . ' — ' . implode('; ', $blk['reasons']), ['entity' => 'field_sales', 'entityId' => $r['id'], 'entityLabel' => 'FİN ' . $fin]); }
+            catch (Throwable $e) { error_log('fs_approve block audit: ' . $e->getMessage()); }
+            fail(409, 'Bu müştəriyə satış qadağandır (' . implode('; ', $blk['reasons']) . '). Rəhbərlə əlaqə saxlayın: istisna yalnız «' . perm_extras()[FS_OVERRIDE_EXTRA] . '» hüququ ilə, səbəb yazılaraq mümkündür.');
+        }
+        if (!authz_extra($ctx, FS_OVERRIDE_EXTRA)) {
+            audit_event($pdo, 'ACCESS_DENIED', 'İcazə verilmədi: bloklu sahə satışının təsdiqi — FİN ' . $fin, ['entity' => 'field_sales', 'entityId' => $r['id']]);
+            fail(403, 'İcazə yoxdur: «' . perm_extras()[FS_OVERRIDE_EXTRA] . '» hüququ lazımdır.');
+        }
+        if (mb_strlen($ovr) < 5) fail(400, 'İstisnanın səbəbini ətraflı yazın (ən az 5 simvol).');
+        $ovr = mb_substr($ovr, 0, 250);
+    }
     $sp = $pdo->prepare("SELECT 1 FROM salespeople WHERE id = ?"); $sp->execute([$r['salespersonId']]);
     if (!$sp->fetchColumn()) fail(409, 'Satıcı bazada yoxdur — təsdiq olunmur.');
     $now = date('Y-m-d H:i:s');
@@ -371,7 +548,13 @@ function fs_approve($pdo, $ctx, $id, $finIn) {
     $op = fs_op_begin('Sahə satışının təsdiqi');
     $pdo->beginTransaction();
     try {
-        $cu = fs_customer_by_fin($pdo, $fin);
+        if ((string) ($r['customerId'] ?? '') !== '') {   // əvvəlcədən bağlanmış müştəri (fs_link)
+            $lq = $pdo->prepare("SELECT id, soyad, ad, ataAdi, finKod, elaqeNomre1, elaqeNomre2 FROM customers WHERE id = ?"); $lq->execute([$r['customerId']]);
+            $cu = $lq->fetch() ?: null;
+            if (!$cu) throw new RuntimeException('Bağlanmış müştəri tapılmadı.');
+        } else {
+            $cu = fs_customer_by_fin($pdo, $fin);
+        }
         $note = [];
         if ($cu) {
             $cs = $pdo->prepare("SELECT * FROM customers WHERE id = ?"); $cs->execute([$cu['id']]);
@@ -415,16 +598,19 @@ function fs_approve($pdo, $ctx, $id, $finIn) {
         $pdo->prepare("INSERT INTO contracts (" . implode(', ', $cols) . ") VALUES (" . implode(',', array_fill(0, count($cols), '?')) . ")")->execute(array_values($c));
         $cc = $pdo->prepare("SELECT * FROM contracts WHERE id = ?"); $cc->execute([$contractId]);
         audit_log_create($pdo, 'contracts', $SCHEMA['contracts'], row_out($cc->fetch(), $SCHEMA['contracts']));
-        $u = $pdo->prepare("UPDATE field_sales SET status = 'approved', fin = ?, customerId = ?, contractId = ?, reviewedAt = ?, reviewedBy = ? WHERE id = ? AND status = 'new'");
-        $u->execute([$fin, $customerId, $contractId, gmdate('Y-m-d H:i:s'), (string) ($ctx['username'] ?? ''), $r['id']]);
+        $u = $pdo->prepare("UPDATE field_sales SET status = 'approved', fin = ?, customerId = ?, contractId = ?, reviewedAt = ?, reviewedBy = ?, blockOverride = ? WHERE id = ? AND status = 'new'");
+        $u->execute([$fin, $customerId, $contractId, gmdate('Y-m-d H:i:s'), (string) ($ctx['username'] ?? ''), $ovr !== '' ? $ovr : null, $r['id']]);
         if ($u->rowCount() !== 1) throw new RuntimeException('Bu satış artıq yoxlanılıb.');
         $ch = [['l' => 'Status', 'o' => FS_STATUS['new'], 'n' => FS_STATUS['approved']]];
         if ($fin !== $r['fin']) $ch[] = ['l' => 'FİN (yoxlayıcı düzəltdi)', 'o' => $r['fin'], 'n' => $fin];
         $ch[] = ['l' => 'Müştəri', 'n' => $custLabel . ($note ? ' — ' . implode(', ', $note) : '')];
         $ch[] = ['l' => 'Müqavilə', 'n' => 'yarımçıq: məbləğ ' . sms_money($c['meblag']) . ' ₼, ilkin ödəniş ' . sms_money($c['ilkinOdenis']) . ' ₼, borc ' . sms_money($r['satis']) . ' ₼'];
+        if ($ovr !== '') $ch[] = ['l' => 'Qadağa istisnası', 'n' => $ovr . ' — qadağa: ' . implode('; ', $blk['reasons'])];
         if ($locked) $ch[] = ['l' => 'Qeyd', 'n' => 'Satış tarixi (' . period_fmt((string) $r['tarix']) . ') bağlanmış hesabat ayındadır — təsdiqə icazə verilir'];
         audit_insert($pdo, ['action' => 'FIELD_SALE_APPROVE', 'entity' => 'field_sales', 'entityId' => $r['id'], 'entityLabel' => 'FİN ' . $fin . ' — ' . sms_money($r['satis']) . ' ₼',
-            'contractId' => $contractId, 'summary' => 'Sahə satışı təsdiqləndi: FİN ' . $fin . ', ' . $custLabel . ($fin !== $r['fin'] ? ' (FİN düzəldildi: ' . $r['fin'] . ' → ' . $fin . ')' : ''), 'changes' => $ch]);
+            'contractId' => $contractId, 'summary' => 'Sahə satışı təsdiqləndi: FİN ' . $fin . ', ' . $custLabel . ($fin !== $r['fin'] ? ' (FİN düzəldildi: ' . $r['fin'] . ' → ' . $fin . ')' : '') . ($ovr !== '' ? ' — QADAĞA İSTİSNASI: ' . $ovr : ''), 'changes' => $ch]);
+        if ($ovr !== '') audit_insert($pdo, ['action' => 'FIELD_SALE_OVERRIDE', 'entity' => 'field_sales', 'entityId' => $r['id'], 'entityLabel' => 'FİN ' . $fin . ' — ' . sms_money($r['satis']) . ' ₼',
+            'contractId' => $contractId, 'summary' => 'Bloklu sahə satışı istisna ilə təsdiqləndi: FİN ' . $fin . ' — səbəb: ' . $ovr, 'changes' => [['l' => 'Qadağa', 'n' => implode('; ', $blk['reasons'])], ['l' => 'Səbəb', 'n' => $ovr]]]);
         $pdo->commit();
     } catch (Throwable $e) { if ($pdo->inTransaction()) $pdo->rollBack(); if ($e instanceof RuntimeException) fail(409, $e->getMessage()); throw $e; }
     return fs_review_row($pdo, fs_review_get($pdo, $ctx, $id));

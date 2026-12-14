@@ -365,7 +365,7 @@ const SCREENS=[
     {id:'reassign-curator',label:'Kurator dəyişikliyi',icon:'reassign'}]},
   {group:'reports',id:'reports',label:'Hesabatlar',icon:'reports',children:[
     {id:'report-overdue',label:'Gecikmiş müqavilələr'},{id:'report-collections',label:'Təhsilat hesabatı'},{id:'report-contracts',label:'Müqavilə axtarışı'},
-    {id:'report-debtor-sales',label:'Borclu müştərilərə satışlar'},{id:'report-monthly-plan',label:'Cari ay təhsilat planı'},{id:'report-debt-payments',label:'Borc ödənişləri'},{id:'report-calls',label:'Zənglər'},{id:'report-closing',label:'Bağlanan müqavilələr'},{id:'report-discounts',label:'Endirimlər'},{id:'report-sms',label:'SMS-lər'},{id:'report-collector-plan',label:'Təhsilatçılar üzrə plan'}]},
+    {id:'report-debtor-sales',label:'Borclu müştərilərə satışlar'},{id:'report-monthly-plan',label:'Cari ay təhsilat planı'},{id:'report-debt-payments',label:'Borc ödənişləri'},{id:'report-calls',label:'Zənglər'},{id:'report-closing',label:'Bağlanan müqavilələr'},{id:'report-discounts',label:'Endirimlər'},{id:'report-sms',label:'SMS-lər'},{id:'report-collector-plan',label:'Təhsilatçılar üzrə plan'},{id:'report-risky-nofin',label:'FİN-siz riskli müştərilər'}]},
   {group:'catalog',label:'Məlumat kitabçası',icon:'sales',children:[
     {id:'salespeople',label:'Satıcılar',icon:'sales'},
     {id:'collectors',label:'Təhsilatçılar',icon:'collector'},
@@ -384,7 +384,7 @@ let me={username:'',role:'user',screens:{},extras:{},scopeMode:'selected'};
 const SCREEN_PERM={reassign:'reassign-collector'};              // brauzer ekran adı → hüquq açarı (fərqli olanlar)
 const ADMIN_ONLY_SCREENS=['audit-log','user-access'];
 const OPEN_SCREENS=['change-password'];   // hər daxil olmuş istifadəçiyə açıq (hüquq tələb olunmur; server: password-api.php yalnız öz hesabı)
-const REPORT_SCREENS=['report-overdue','report-collections','report-contracts','report-debtor-sales','report-monthly-plan','report-debt-payments','report-calls','report-closing','report-discounts','report-sms','report-collector-plan'];   // "Hesabatlar" menyusunun alt ekranları (hər birinin öz hüququ var)
+const REPORT_SCREENS=['report-overdue','report-collections','report-contracts','report-debtor-sales','report-monthly-plan','report-debt-payments','report-calls','report-closing','report-discounts','report-sms','report-collector-plan','report-risky-nofin'];   // "Hesabatlar" menyusunun alt ekranları (hər birinin öz hüququ var)
 function isAdmin(){ return me.role==='admin'; }
 function permKey(id){ return SCREEN_PERM[id]||id; }
 function can(id, level){ if(isAdmin()) return true; return (me.screens[permKey(id)]||0)>=level; }   // 1 baxış, 2 dəyişiklik, 3 silmə
@@ -607,6 +607,7 @@ const SCREEN_DEPS={
   collectors:['collectors'],
   curators:['curators'],
   'report-collector-plan':['collectors'],
+  'report-risky-nofin':['collectors','lookup_types','lookup_values'],
   lookups:['lookup_types','lookup_values'],
   'company-debts':['company_debts','company_debt_ops'],
   customers:['customers'],
@@ -704,6 +705,7 @@ async function renderScreen(){
     case 'collectors': return renderSimpleList('collectors');
     case 'curators': return renderSimpleList('curators');
     case 'report-collector-plan': return renderReportCollectorPlan();
+    case 'report-risky-nofin': return renderReportRiskyNofin();
     case 'lookups': return renderLookups();
     case 'company-debts': return renderCompanyDebts();
     case 'customers': return renderCustomers();
@@ -824,7 +826,7 @@ const SIMPLE_META={
   curators:{title:'Kuratorlar',singular:'kurator',col:'curators'},
 };
 const PAGE_SIZE=5; // siyahı ekranları ilkin açılanda 5 sətir göstərir
-const pageNum={salespeople:1,collectors:1,curators:1,customers:1,contracts:1,'report-overdue':1,'report-collections':1,'report-contracts':1,'report-debtor-sales':1,'report-monthly-plan':1,'report-debt-payments':1,'calls':1,'report-calls':1,'report-closing':1,'report-discounts':1,'report-sms':1,'field-sales-review':1,'sms-bulk':1,'audit-log':1};
+const pageNum={salespeople:1,collectors:1,curators:1,customers:1,contracts:1,'report-overdue':1,'report-collections':1,'report-contracts':1,'report-debtor-sales':1,'report-monthly-plan':1,'report-debt-payments':1,'calls':1,'report-calls':1,'report-closing':1,'report-discounts':1,'report-sms':1,'field-sales-review':1,'sms-bulk':1,'audit-log':1,'report-risky-nofin':1};
 function paginateArr(array, key, size){
   size=size||PAGE_SIZE;
   const total=array.length;
@@ -2341,6 +2343,88 @@ function renderReportCollectorPlan(){
   updateReportDirty('collector-plan');
 }
 
+/* ============ HESABAT: FİN-SİZ RİSKLİ MÜŞTƏRİLƏR (report-api.php?report=risky-nofin; QAYDALAR 59) ============
+   FİN-i boş olan, (əhatədəki) müqaviləsi HAZIRDA Məhkəmə/İcra statusunda olan və ya açıq müqaviləsində 4-dən çox taksiti ödənilməyən müştərilər —
+   mobil satış qadağası ilə eyni qayda. Məqsəd: FİN-i müştəri kartında doldurmaq (sətirdəki «Müştəri» düyməsi — hesabatın üstündə forma;
+   saxlayandan sonra hesabat avtomatik yenilənir və FİN doldurulan müştəri siyahıdan çıxır). «Axtar» qaydası; Excel export + log. */
+let rnR={rows:[], loading:false, err:'', loaded:false, req:0, applied:null};
+let rnFilters={tehsilatci:'', nov:''};
+function resetRnFilters(){ rnFilters={tehsilatci:'', nov:''}; }
+function rnRiskText(r){ return r.items.map(x=>(x.no||'—')+': '+(x.court?statusName(x.st)||'Məhkəmə/İcra':String(x.late).replace('.',',')+' taksit ödənilməyib')).join('; '); }
+const RN_COLUMNS=[
+  {th:'<th>Müştəri</th>', xl:'Müştəri', type:'text', width:30, td:r=>`<td><strong>${esc(r.name||'—')}</strong></td>`, val:r=>r.name},
+  {th:'<th>Əlaqə nömrəsi</th>', xl:'Əlaqə nömrəsi', type:'text', width:24, td:r=>`<td class="muted">${esc(r.tel.join(', ')||'—')}</td>`, val:r=>r.tel.join(', ')},
+  {th:'<th>Riskli müqavilələr</th>', xl:'Riskli müqavilələr', type:'text', width:50, td:r=>`<td style="font-size:12.5px;">${r.items.map(x=>`<div>${ctLinkHtml(x.cid,x.no)} — ${x.court?statusTagHtml(x.st):`<span class="tag tag-red">${esc(String(x.late).replace('.',','))} taksit ödənilməyib</span>`}</div>`).join('')}</td>`, val:r=>rnRiskText(r)},
+  {th:'<th class="num">Məhkəmə/<br>İcra</th>', xl:'Məhkəmə/İcra (müqavilə)', type:'int', width:12, td:r=>`<td class="num">${r.court||''}</td>`, val:r=>r.court},
+  {th:'<th class="num">Ödənilməmiş<br>taksit (maks.)</th>', xl:'Ödənilməmiş taksit (maks.)', type:'money', width:14, td:r=>`<td class="num">${r.maxLate?String(r.maxLate).replace('.',','):''}</td>`, val:r=>r.maxLate||null},
+  {th:'<th class="num">Qrafik<br>borcu</th>', xl:'Qrafik borcu (gecikməli müqavilələr)', type:'money', width:16, td:r=>`<td class="num">${r.sched?fmtMoney(r.sched):''}</td>`, val:r=>r.sched},
+  {th:'<th>Təhsilatçı</th>', xl:'Təhsilatçı (hazırkı)', type:'text', width:24, td:r=>`<td class="muted">${esc(r.cols.map(collectorName).join(', ')||'—')}</td>`, val:r=>r.cols.map(collectorName).join(', ')},
+];
+function rnFilterDescription(){ const f=rnR.applied||rnFilters; return [{l:'Təhsilatçı',v:f.tehsilatci?(f.tehsilatci==='__none__'?'Təyin olunmayıb':collectorName(f.tehsilatci)):'Hamısı'},{l:'Səbəb',v:f.nov==='court'?'Məhkəmə/İcra':(f.nov==='late'?'4-dən çox ödənilməmiş taksit':'Hamısı')},{l:'Vəziyyət',v:fmtDate(bakuDateIso())}]; }
+function rnResultRows(){ return (rnR.loaded && !rnR.loading && !rnR.err)?rnR.rows:[]; }
+async function searchRiskyNofin(){
+  rnR.applied=JSON.parse(JSON.stringify(rnFilters)); pageNum['report-risky-nofin']=1;
+  const my=++rnR.req; rnR.loading=true; rnR.err=''; refreshRn();
+  try{
+    const q=new URLSearchParams(); if(rnR.applied.tehsilatci) q.set('tehsilatci',rnR.applied.tehsilatci); if(rnR.applied.nov) q.set('nov',rnR.applied.nov);
+    const r=await fetch('report-api.php?report=risky-nofin'+(q.toString()?'&'+q.toString():''));
+    if(!r.ok) throw new Error(await readErr(r,'Server cavabı: '+r.status));
+    const j=await r.json(); if(my!==rnR.req) return;
+    rnR.rows=j.rows||[]; rnR.loaded=true;
+  }catch(e){ if(my!==rnR.req) return; rnR.rows=[]; rnR.loaded=false; rnR.err='Məlumat yüklənmədi: '+e.message; }
+  finally{ if(my===rnR.req) rnR.loading=false; }
+  if(currentScreen==='report-risky-nofin') refreshRn();
+}
+function refreshRn(){
+  const box=document.getElementById('rn-body'); if(!box) return;
+  const eb=document.getElementById('export-btn'), sumEl=document.getElementById('rn-summary');
+  const rows=rnResultRows();
+  if(eb){ eb.disabled=!rows.length; eb.textContent=rows.length?('Excelə yüklə — '+rows.length+' sətir'):'Excelə yüklə'; }
+  if(rnR.err){ sumEl.innerHTML=''; box.innerHTML=`<div class="banner">${esc(rnR.err)}</div>`; return; }
+  if(!rnR.applied && !rnR.loading){ sumEl.innerHTML=''; box.innerHTML=`<div class="card"><table><tbody>${reportPromptRow(1)}</tbody></table></div>`; return; }
+  if(rnR.loading || !rnR.loaded){ sumEl.innerHTML=''; box.innerHTML=`<div class="card muted" style="padding:40px;text-align:center;">Hesablanır…</div>`; return; }
+  const ce=can('customers',2);
+  sumEl.innerHTML=`Müştəri: <strong>${rows.length}</strong> &nbsp;·&nbsp; Məhkəmə/İcra müqaviləsi: <strong>${rows.reduce((a,r)=>a+r.court,0)}</strong> &nbsp;·&nbsp; Gecikməli müqavilə: <strong>${rows.reduce((a,r)=>a+r.late,0)}</strong>`;
+  const {pageRows,totalPages,total}=paginateArr(rows,'report-risky-nofin');
+  box.innerHTML=`<div class="card"><div class="table-scroll rep-frame"><table class="table-compact" id="rn-table">
+    <thead><tr>${RN_COLUMNS.map(c=>c.th).join('')}${ce?'<th></th>':''}</tr></thead><tbody>${pageRows.length
+      ? pageRows.map(r=>`<tr>${RN_COLUMNS.map(c=>c.td(r)).join('')}${ce?`<td><button type="button" class="ct-btn" data-action="rn-cust" data-id="${esc(r.id)}" title="Müştəri kartında FİN-i doldurun">FİN yaz</button></td>`:''}</tr>`).join('')
+      : `<tr><td colspan="${RN_COLUMNS.length+(ce?1:0)}" class="empty" style="padding:40px;">FİN-siz riskli müştəri yoxdur</td></tr>`}</tbody></table></div>
+    <div id="pagination-report-risky-nofin" style="padding:0 14px 14px;">${paginationHtml('report-risky-nofin',totalPages,total)}</div></div>
+    <div class="muted" style="font-size:12px;margin:8px 2px;line-height:1.5;">Qayda mobil satış qadağası ilə eynidir: müqavilənin statusu hazırda Məhkəmə/İcra-dır və ya açıq müqavilədə 4-dən çox taksit ödənilməyib (qrafik borcu ÷ aylıq taksit, bu günə görə). FİN doldurulandan sonra bu müştəriyə mobil satış bloklanacaq.</div>`;
+}
+// Müştəri formasını hesabatın üstündə açır (QAYDALAR 52 pəncərə qaydası); saxlayandan sonra hesabat yenilənir
+async function rnEditCustomer(id){
+  if(!can('customers',2) || !id) return;
+  rwBegin('edit');
+  try{ await ensureLoaded(SCREEN_DEPS.customers); }catch(e){ rw=null; alert('Məlumat yüklənmədi: '+e.message); return; }
+  if(!byId(state.customers,id)){ rw=null; alert('Müştəri tapılmadı — əhatənizdə deyil və ya silinib.'); return; }
+  document.getElementById('modal-panel').classList.remove('wide');
+  openCustomerForm(id);
+  const f=document.querySelector('#customer-form [name="finKod"]'); if(f) f.focus();
+}
+function renderReportRiskyNofin(){
+  rnR.applied=null; rnR.rows=[]; rnR.err=''; rnR.loading=false; rnR.loaded=false; rnR.req++;
+  const f=rnFilters, o=(v,l,sel)=>`<option value="${esc(v)}"${sel===v?' selected':''}>${esc(l)}</option>`;
+  const cols=(state.collectors||[]).slice().sort((a,b)=>fullName(a).localeCompare(fullName(b),'az'));
+  setContent(`
+    <div class="topbar"><div><h1>FİN-siz riskli müştərilər</h1><div class="sub">FİN-i boş olan, məhkəmə/icra statusunda və ya 4-dən çox taksiti ödənilməmiş müqaviləsi olan müştərilər — FİN-i doldurun ki, mobil satış qadağası işləsin</div></div>
+      <div style="display:flex;gap:8px;">${canExtra('export')?`<button class="btn btn-primary" id="export-btn" data-action="export-report" data-report="risky-nofin" disabled>Excelə yüklə</button>`:''}
+        <button class="btn btn-ghost" data-action="nav" data-screen="reports">← Hesabatlar</button></div></div>
+    <div class="card" style="padding:16px 18px;margin-bottom:14px;">
+      <div class="filters">
+        <div class="field"><label>Təhsilatçı (hazırkı)</label><select data-rnfilter="tehsilatci">${o('','Hamısı',f.tehsilatci)}${o('__none__','Təyin olunmayıb',f.tehsilatci)}${cols.map(c=>o(c.id,fullName(c),f.tehsilatci)).join('')}</select></div>
+        <div class="field"><label>Səbəb</label><select data-rnfilter="nov">${o('','Hamısı',f.nov)}${o('court','Məhkəmə/İcra',f.nov)}${o('late','4-dən çox ödənilməmiş taksit',f.nov)}</select></div>
+      </div>
+      ${reportFilterButtonsHtml('risky-nofin','rn-reset')}
+    </div>
+    ${reportDirtyHtml('risky-nofin')}
+    <div id="rn-summary" class="muted" style="font-size:13px;margin:0 2px 10px;"></div>
+    <div id="rn-body"></div>`);
+  refreshRn();
+  updateReportDirty('risky-nofin');
+}
+
 /* ============ CUSTOMER DEBT INQUIRY (Müştəri borc sorğusu) ============ */
 let debtInquiryQuery='';
 let debtInquirySelectedId=null;
@@ -2472,6 +2556,10 @@ function renderReports(){
       ${can('report-collector-plan',1)?`<div class="card" data-action="nav" data-screen="report-collector-plan" style="padding:18px 20px;cursor:pointer;">
         <div style="font-weight:600;font-size:15px;margin-bottom:6px;">Təhsilatçılar üzrə plan</div>
         <div class="muted" style="font-size:13px;line-height:1.5;">Hər təhsilatçı üzrə keçmişdən qalan borc, cari ayda yığmalı, yığılıb və icra faizi</div>
+      </div>`:''}
+      ${can('report-risky-nofin',1)?`<div class="card" data-action="nav" data-screen="report-risky-nofin" style="padding:18px 20px;cursor:pointer;">
+        <div style="font-weight:600;font-size:15px;margin-bottom:6px;">FİN-siz riskli müştərilər</div>
+        <div class="muted" style="font-size:13px;line-height:1.5;">FİN-i boş olan, məhkəmə/icra statusunda və ya 4-dən çox taksiti ödənilməmiş müqaviləsi olan müştərilər — FİN-i kartda doldurmaq üçün</div>
       </div>`:''}
       ${can('report-discounts',1)?`<div class="card" data-action="nav" data-screen="report-discounts" style="padding:18px 20px;cursor:pointer;">
         <div style="font-weight:600;font-size:15px;margin-bottom:6px;">Endirimlər</div>
@@ -3280,6 +3368,7 @@ const RW_REPORTS={
   'report-sms':['sms',()=>refreshSm()],
   'report-closing':['closing',()=>refreshBc()],
   'report-calls':['report-calls',()=>refreshRc()],
+  'report-risky-nofin':['risky-nofin',()=>refreshRn()],
 };
 async function rwRefreshReport(screen){
   if(currentScreen!==screen) return;
@@ -4886,7 +4975,7 @@ const FS_COLUMNS=[
   {th:'<th>Satıcı</th>', xl:'Satıcı', type:'text', width:24, td:r=>`<td>${esc(r.salesperson)}</td>`, val:r=>r.salesperson},
   {th:'<th>FİN</th>', xl:'FİN', type:'text', width:10, td:r=>`<td><strong>${esc(r.fin)}</strong></td>`, val:r=>r.fin},
   {th:'<th>Nömrə</th>', xl:'Mobil nömrə', type:'text', width:14, td:r=>`<td class="muted">${esc(r.phone)}</td>`, val:r=>r.phone},
-  {th:'<th class="num">Satış</th>', xl:'Satış məbləği', type:'money', width:13, td:r=>`<td class="num">${fmtMoney(r.satis)}</td>`, val:r=>r.satis},
+  {th:'<th class="num">Satış</th>', xl:'Satış məbləği', type:'money', width:13, td:r=>`<td class="num">${fmtMoney(r.satis)}${r.overLimit?'<div><span class="tag tag-amber" title="Satış + xidmət 800 AZN-dən çoxdur">800+</span></div>':''}</td>`, val:r=>r.satis},
   {th:'<th class="num">Xidmət</th>', xl:'Xidmət/çatdırılma', type:'money', width:13, td:r=>`<td class="num">${fmtMoney(r.xidmet)}</td>`, val:r=>r.xidmet},
   {th:'<th>Status</th>', xl:'Status', type:'text', width:14, td:r=>`<td><span class="tag ${FS_STATUS[r.status][1]}">${FS_STATUS[r.status][0]}</span>${r.incomplete?' '+INCOMPLETE_TAG:''}</td>`, val:r=>FS_STATUS[r.status][0]+(r.incomplete?' (yarımçıq)':'')},
   {th:'<th>OTP</th>', xl:'OTP', type:'text', width:24, td:r=>{ const k=r.otp||'none'; return `<td><span class="tag ${FS_OTP[k][1]}" title="${esc(r.otpSkipReason)}">${FS_OTP[k][0]}</span></td>`; }, val:r=>FS_OTP[r.otp||'none'][2]+(r.otpSkipReason?' — '+r.otpSkipReason:'')},
@@ -4968,9 +5057,14 @@ async function openFieldSale(id){
   if(L){
     warn=L.found?`<div class="notice" style="margin:8px 0;">Bazada bu FİN ilə müştəri var: <strong>${esc(L.name)}</strong>${L.many?' (bir neçə)':''} — təsdiqdə müqavilə ona bağlanacaq.</div>`
       :`<div class="notice" style="margin:8px 0;">Bu FİN bazada yoxdur — təsdiqdə <strong>yarımçıq müştəri</strong> (FİN + nömrə) yaradılacaq.</div>`;
+    // Mobil satış qaydaları (QAYDALAR 58): satıcıya göstərilməyən səbəb — ofis yoxlayır (satış yazılandan sonra yaranıbsa)
+    if(L.found && (L.blockReasons||[]).length) warn+=`<div class="banner" style="margin:8px 0;" id="fs-block">⛔ Bu müştəriyə hazırda mobil satış qadağandır: ${L.blockReasons.map(esc).join('; ')}</div>`;
     if(L.found && L.overdue>0.009) warn+=`<div class="banner" style="margin:8px 0;">Müştərinin gecikmiş borcu: <strong>${fmtMoney(L.overdue)}</strong> (${L.overdueContracts} müqavilə).</div>`;
     if(L.found && L.phoneDiff) warn+=`<div class="banner" style="margin:8px 0;background:#FFF1D0;color:#8A5A00;">Daxil edilən nömrə bazadakından (${esc(L.phoneMasked)}) fərqlidir — təsdiqdə yeni nömrə «Əlaqə nömrəsi 1», köhnəsi «Əlaqə nömrəsi 2» olacaq.</div>`;
   }
+  const blocked=!!(L && L.found && (L.blockReasons||[]).length), canOvr=blocked && canExtra('fs-block-approve');
+  if(blocked && w) warn+=`<div class="notice" style="margin:8px 0;" id="fs-block-note">Adi təsdiq mümkün deyil — rəhbərlə əlaqə saxlayın. ${canOvr?'Rəhbər razıdırsa, aşağıda istisnanın səbəbini yazıb «İstisna ilə təsdiq et» basın.':'İstisna yalnız «Bloklu mobil satışı təsdiq (istisna)» hüququ olan əməkdaşla mümkündür.'}</div>`;
+  if(r.overLimit) warn+=`<div class="banner" style="margin:8px 0;background:#FFF1D0;color:#8A5A00;" id="fs-over">Məbləğ 800 AZN-dən çoxdur: <strong>${fmtMoney(r.cemi)}</strong> (satış + xidmət) — diqqətlə yoxlayın.</div>`;
   const mp=document.getElementById('modal-panel'); mp.classList.add('wide');
   mp.innerHTML=`
     <h2>Sahə satışı · <span class="tag ${FS_STATUS[r.status][1]}">${FS_STATUS[r.status][0]}</span></h2>
@@ -4994,20 +5088,74 @@ async function openFieldSale(id){
             ${j.otp?`<div class="muted" style="font-size:11.5px;margin-top:4px;white-space:normal;">SMS: «${esc(j.otp.text)}» · göndərmə: ${j.otp.sends}, son: ${esc(j.otp.sentAt)} · provayder ID: ${esc(j.otp.providerId||'—')} · sha256: <span style="word-break:break-all;">${esc(j.otp.sha256)}</span></div>`:''}</td></tr>
           <tr><td class="muted">Konum</td><td><a href="${map}" target="_blank" rel="noopener" id="fs-map">Xəritədə aç</a>${r.acc!==null?` <span class="muted" style="font-size:12px;">±${r.acc} m</span>`:''}</td></tr>
           ${r.status!=='new'?`<tr><td class="muted">Yoxlayan</td><td>${esc(r.reviewedBy)} · ${esc(fmtDate(r.reviewedAt.slice(0,10))+' '+r.reviewedAt.slice(11))}</td></tr>`:''}
+          ${r.blockOverride?`<tr><td class="muted">Qadağa istisnası</td><td style="color:var(--red);" id="fs-ovr-done">${esc(r.blockOverride)}</td></tr>`:''}
           ${r.rejectReason?`<tr><td class="muted">Rədd səbəbi</td><td style="color:var(--red);">${esc(r.rejectReason)}</td></tr>`:''}
           ${r.contract?`<tr><td class="muted">Müqavilə</td><td>${r.contractNo?'№ '+esc(r.contractNo):''} ${r.incomplete?INCOMPLETE_TAG:''} <span class="muted" style="font-size:12px;">${esc(r.customerName||('FİN '+r.fin))}</span></td></tr>`:''}
         </tbody></table>
         ${warn}
+        ${r.status==='new' && L && !L.found?fsSimilarBoxHtml():''}
         ${w?`<div class="field" style="margin-top:10px;"><label>FİN (şəkildəki ilə fərqlidirsə düzəldin)</label><input type="text" id="fs-fin" maxlength="7" value="${esc(r.fin)}" style="text-transform:uppercase;letter-spacing:2px;font-weight:700;"></div>
+          ${canOvr?`<div class="field"><label>İstisnanın səbəbi (rəhbərin razılığı — məcburi)</label><input type="text" id="fs-override" maxlength="250" placeholder="Kim razılaşdı və niyə"></div>`:''}
           <div class="field"><label>Rədd səbəbi (yalnız rədd üçün)</label><input type="text" id="fs-reason" maxlength="250"></div>
           <div class="field-err" id="fs-err" style="display:none;margin-top:6px;"></div>`:''}
       </div>
     </div>
     <div class="modal-actions">
       <button type="button" class="btn btn-ghost" data-action="close-modal">Bağla</button>
-      ${w?`<button type="button" class="btn btn-ghost" id="fs-reject" data-action="fs-reject" style="color:var(--red);border-color:var(--red);">Rədd et</button><button type="button" class="btn btn-primary" id="fs-approve" data-action="fs-approve">Təsdiq et</button>`:''}
+      ${w?`<button type="button" class="btn btn-ghost" id="fs-reject" data-action="fs-reject" style="color:var(--red);border-color:var(--red);">Rədd et</button>${!blocked||canOvr?`<button type="button" class="btn btn-primary" id="fs-approve" data-action="fs-approve">${blocked?'İstisna ilə təsdiq et':'Təsdiq et'}</button>`:''}`:''}
     </div>`;
   openModal();
+  if(r.status==='new' && L && !L.found) fsSimilarSearch();
+}
+/* ---- Oxşar müştərilər və «Bu müştəriyə bağla» (QAYDALAR 59) ----
+   FİN bazada yoxdursa: satışın nömrəsi ilə (avtomatik) və vəsiqədən yazılan soyad + ad (+ ata adı) ilə axtarış (server; yalnız əhatədəkilər).
+   «Bu müştəriyə bağla» — FİN müştəri kartına yazılır (log), kart yenidən açılır və qadağa yoxlaması həmin müştərini də əhatə edir. */
+function fsSimilarBoxHtml(){
+  return `<div class="card" style="padding:12px 14px;margin:10px 0;" id="fs-sim-box">
+    <div style="font-weight:600;font-size:13px;margin-bottom:6px;">Oxşar müştərilər (FİN-siz qeydə alınmış ola bilər)</div>
+    <div class="muted" style="font-size:12px;margin-bottom:8px;">Nömrə ilə avtomatik axtarılır. Vəsiqədəki soyad və adı yazıb «Axtar» basın.</div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:flex-end;">
+      <div class="field" style="margin:0;"><label>Soyad</label><input type="text" id="fs-sim-soyad" maxlength="60" style="width:120px;"></div>
+      <div class="field" style="margin:0;"><label>Ad</label><input type="text" id="fs-sim-ad" maxlength="60" style="width:110px;"></div>
+      <div class="field" style="margin:0;"><label>Ata adı</label><input type="text" id="fs-sim-ata" maxlength="60" style="width:110px;"></div>
+      <button type="button" class="btn btn-ghost" data-action="fs-similar">Axtar</button>
+    </div>
+    <div id="fs-similar" style="margin-top:8px;"></div></div>`;
+}
+async function fsSimilarSearch(){
+  const cur=fsR.cur, box=document.getElementById('fs-similar'); if(!cur || !box) return;
+  const v=id=>(document.getElementById(id)?.value||'').trim();
+  const soyad=v('fs-sim-soyad'), ad=v('fs-sim-ad'), ata=v('fs-sim-ata');
+  if((soyad||ad||ata) && !(soyad && ad)){ box.innerHTML='<div class="field-err" style="display:block;">Ad ilə axtarış üçün soyad və adı yazın.</div>'; return; }
+  box.innerHTML='<div class="muted" style="font-size:12px;">Axtarılır…</div>';
+  let j; try{ j=await fsApi('similar','id='+encodeURIComponent(cur.row.id)+'&soyad='+encodeURIComponent(soyad)+'&ad='+encodeURIComponent(ad)+'&ata='+encodeURIComponent(ata)); }
+  catch(e){ box.innerHTML=`<div class="banner">${esc(e.message)}</div>`; return; }
+  if(fsR.cur!==cur) return;
+  const w=cur.row.status==='new' && can('field-sales-review',2);
+  const rows=j.rows||[];
+  box.innerHTML=(rows.length?rows.map(x=>`<div class="fs-sim-row" style="border-top:1px solid var(--border);padding:8px 0;font-size:12.5px;">
+      <div><strong>${esc(x.name||'—')}</strong> ${x.by.map(b=>`<span class="tag tag-amber">${b==='ad'?'ad üst-üstə düşür':'nömrə üst-üstə düşür'}</span>`).join(' ')}
+        ${x.fin?`<span class="tag">FİN ${esc(x.fin)}</span>`:'<span class="tag tag-red">FİN yoxdur</span>'}</div>
+      <div class="muted">${esc(x.phones.join(', ')||'nömrə yoxdur')}${x.contracts.length?' · müqavilə: '+esc(x.contracts.join(', ')):''}</div>
+      ${x.blocked?`<div style="color:var(--red);margin-top:2px;">⛔ ${x.blockReasons.map(esc).join('; ')}</div>`:''}
+      ${x.fin && x.fin!==cur.row.fin?'<div class="muted">FİN fərqlidir — başqa şəxsdir, bağlamaq olmaz.</div>':''}
+      ${w && x.canLink?`<button type="button" class="btn btn-ghost" style="margin-top:4px;padding:3px 10px;font-size:12px;" data-action="fs-link" data-id="${esc(x.id)}" data-name="${esc(x.name)}">Bu müştəriyə bağla</button>`:''}
+    </div>`).join('')
+    :`<div class="muted" style="font-size:12px;">${j.byName?'Nömrə və ad üzrə oxşar müştəri tapılmadı.':'Nömrə üzrə oxşar müştəri tapılmadı.'}</div>`)
+    +(j.hidden?`<div class="muted" style="font-size:12px;margin-top:4px;">Əhatənizdən kənarda daha ${j.hidden} oxşar müştəri var (göstərilmir).</div>`:'');
+}
+async function fsLink(customerId, name){
+  const cur=fsR.cur; if(!cur) return;
+  const finEl=document.getElementById('fs-fin');
+  const fin=(finEl?finEl.value:cur.row.fin).replace(/\s+/g,'').toUpperCase();
+  if(!/^[0-9A-Z]{7}$/.test(fin)){ alert('FİN 7 simvol olmalıdır (latın hərfləri və rəqəmlər).'); return; }
+  if(!confirm('Satış «'+name+'» müştərisinə bağlansın və onun kartına FİN '+fin+' yazılsın?')) return;
+  try{
+    const j=await fsApi('link','',{id:cur.row.id, customerId, fin});
+    const i=fsR.rows.findIndex(x=>x.id===j.row.id); if(i>=0) fsR.rows[i]=j.row;
+    loadedCols.delete('customers');
+    await openFieldSale(cur.row.id);   // kart yenidən: indi FİN bazadadır, qadağa yoxlaması həmin müştərini də əhatə edir
+  }catch(e){ alert('Bağlanmadı: '+e.message); }
 }
 async function fsDecide(kind){
   const cur=fsR.cur; if(!cur) return;
@@ -5018,6 +5166,12 @@ async function fsDecide(kind){
     if(!/^[0-9A-Z]{7}$/.test(fin)){ err.textContent='FİN 7 simvol olmalıdır (latın hərfləri və rəqəmlər).'; err.style.display='block'; return; }
     if(fin!==cur.row.fin && !confirm('FİN düzəldilir: '+cur.row.fin+' → '+fin+'. Davam edilsin?')) return;
     body.fin=fin;
+    const ov=document.getElementById('fs-override');
+    if(ov){
+      body.override=ov.value.trim();
+      if(body.override.length<5){ err.textContent='İstisnanın səbəbini ətraflı yazın (ən az 5 simvol).'; err.style.display='block'; return; }
+      if(!confirm('Bu müştəriyə satış qadağandır. İstisna ilə təsdiq edilsin? Səbəb loga yazılacaq.')) return;
+    }
   } else {
     body.reason=document.getElementById('fs-reason').value.trim();
     if(!body.reason){ err.textContent='Rədd səbəbini yazın.'; err.style.display='block'; return; }
@@ -5531,6 +5685,13 @@ const REPORT_EXPORTS={
     totals:()=>{ const s=bcResultRows('soon'), c=bcResultRows('closed'); return [['Bağlanmasına az qalan (müqavilə)',s.length],['Onların cəmi qalığı',s.reduce((a,r)=>a+r.qaliq,0)],['Yaxın vaxtda bağlanan (müqavilə)',c.length]]; },
     sheets:()=>[{name:'Bağlanmasına az qalanlar', columns:BC_COLS.soon, rows:bcResultRows('soon')},{name:'Yaxın vaxtda bağlananlar', columns:BC_COLS.closed, rows:bcResultRows('closed')}],
   },
+  'risky-nofin':{
+    title:'FİN-siz riskli müştərilər', file:'FINsiz_riskli_musteriler',
+    columns:()=>RN_COLUMNS,
+    rows:()=>rnResultRows(),
+    filters:()=>rnFilterDescription(),
+    totals:(rows)=>[['Müştəri',rows.length],['Məhkəmə/İcra müqaviləsi',rows.reduce((a,r)=>a+r.court,0)],['Gecikməli müqavilə',rows.reduce((a,r)=>a+r.late,0)],['Qrafik borcu (gecikməli)',rows.reduce((a,r)=>a+r.sched,0)]],
+  },
   'collector-plan':{
     title:'Təhsilatçılar üzrə plan', file:'Tehsilatcilar_uzre_plan',
     columns:()=>CP_COLUMNS,
@@ -5609,6 +5770,7 @@ const REPORT_SEARCH={
   'debtor-sales':{filters:()=>dsFilters, applied:()=>dsR.applied, search:searchDebtorSales},
   'monthly-plan':{filters:()=>mpFilters, applied:()=>mpR.applied, search:searchMonthlyPlan},
   'collector-plan':{filters:()=>cpFilters, applied:()=>cpR.applied, search:loadCollectorPlan},
+  'risky-nofin':{filters:()=>rnFilters, applied:()=>rnR.applied, search:searchRiskyNofin},
   'debt-payments':{filters:()=>dpFilters, applied:()=>dpR.applied, search:searchDebtPayments},
   'calls-overdue':{filters:()=>clOF, applied:()=>clR.overdue.applied, search:()=>clSearch('overdue')},
   'calls-history':{filters:()=>clHF, applied:()=>clR.history.applied, search:()=>clSearch('history')},
@@ -5666,7 +5828,7 @@ const AUDIT_ACTIONS={
   USER_UNBLOCK:['Blokdan çıxarıldı','tag-green'], USER_PASSWORD:['Şifrə dəyişdi','tag-amber'], PASSWORD_FAILED:['Şifrə dəyişmə: səhv şifrə','tag-red'],
   USER_DELETE:['İstifadəçi silindi','tag-red'], EXPORT:['Excel export','tag-accent'],
   USER_PERMISSIONS:['Səlahiyyət dəyişdi','tag-amber'], ACCESS_DENIED:['İcazə verilmədi','tag-red'],
-  RESTORE:['Bərpa','tag-green'], SMS:['SMS','tag-accent'], SMS_BULK:['Toplu SMS','tag-accent'], FIELD_SALE:['Sahə satışı','tag-green'], FIELD_SALE_APPROVE:['Sahə satışı təsdiqləndi','tag-green'], FIELD_SALE_REJECT:['Sahə satışı rədd edildi','tag-red'],
+  RESTORE:['Bərpa','tag-green'], SMS:['SMS','tag-accent'], SMS_BULK:['Toplu SMS','tag-accent'], FIELD_SALE:['Sahə satışı','tag-green'], FIELD_SALE_BLOCKED:['Mobil satış qadağan edildi','tag-red'], FIELD_SALE_LINK:['Sahə satışı müştəriyə bağlandı','tag-accent'], FIELD_SALE_OVERRIDE:['Bloklu satış istisna ilə təsdiqləndi','tag-red'], FIELD_SALE_APPROVE:['Sahə satışı təsdiqləndi','tag-green'], FIELD_SALE_REJECT:['Sahə satışı rədd edildi','tag-red'],
   PERIOD_CREATE:['Hesabat ayı açıldı','tag-green'], PERIOD_CLOSE:['Ay bağlandı','tag-accent'], PERIOD_REOPEN:['Ay yenidən açıldı','tag-red'], PERIOD_RENAME:['Ayın adı dəyişdi','tag-amber'], PERIOD_RESNAP:['Ayın yekunu yenidən hesablandı','tag-amber'], PERIOD_WRITE:['Bağlanmış aya yazı','tag-amber'],
 };
 const AUDIT_ENTITIES={field_sales:'Sahə satışı',sms_templates:'SMS şablonu',sms_bans:'SMS qadağası',sms_log:'SMS',report_periods:'Hesabat ayı',contract_calls:'Zəng',company_debts:'Şirkət borcu',company_debt_ops:'Şirkət borcu əməliyyatı',lookup_types:'Köməkçi məlumat tipi',lookup_values:'Köməkçi məlumat dəyəri',contracts:'Müqavilə',payments:'Ödəniş',customers:'Müştəri',salespeople:'Satıcı',collectors:'Təhsilatçı',curators:'Kurator',users:'İstifadəçi',reports:'Hesabat'};
@@ -5920,9 +6082,9 @@ function renderHistory(){
 /* ============ SƏLAHİYYƏTLƏR EKRANI (yalnız admin) ============
    Hər istifadəçi üçün: ekran hüquqları (Baxış/Dəyişiklik/Silmə), ayrıca hüquqlar və hansı müqavilələri görə biləcəyi
    (satıcı / təhsilatçı / kurator əhatəsi). Yadda saxlama serverdə yoxlanılır və loga yazılır. */
-const UA_MAX={periods:2,dashboard:1,payments:2,'collector-mobile':2,'sales-mobile':2,'field-sales-review':2,'debt-inquiry':1,'report-overdue':1,'report-collections':1,'report-contracts':1,'report-debtor-sales':1,'report-monthly-plan':1,'report-debt-payments':1,'report-calls':1,'report-closing':1,'report-discounts':1,'report-sms':1,'report-collector-plan':1,'sms-bans':2,'sms-bulk':2,'reassign-collector':2,'reassign-curator':2,'sales-import':2}; // bu ekranlarda yuxarı səviyyə mənasızdır
+const UA_MAX={periods:2,dashboard:1,payments:2,'collector-mobile':2,'sales-mobile':2,'field-sales-review':2,'debt-inquiry':1,'report-overdue':1,'report-collections':1,'report-contracts':1,'report-debtor-sales':1,'report-monthly-plan':1,'report-debt-payments':1,'report-calls':1,'report-closing':1,'report-discounts':1,'report-sms':1,'report-collector-plan':1,'report-risky-nofin':1,'sms-bans':2,'sms-bulk':2,'reassign-collector':2,'reassign-curator':2,'sales-import':2}; // bu ekranlarda yuxarı səviyyə mənasızdır
 const UA_LEVELS=[[1,'Baxış'],[2,'Dəyişiklik'],[3,'Silmə']];
-const UA_EXTRA_HINT={'sms-resend':'«SMS-lər» hesabatından göndərilməmiş SMS-i yenidən göndərmək','goods-return':'ödəniş ekranında "Mal qaytarılması" qeydi','court-notes':'müqavilədə məhkəmə qeydi əlavə etmək / silmək','export':'hesabatları Excelə yükləmək (hər export logda qalır)','payment-edit':'qeyd olunmuş ödənişin məbləğini/tarixini dəyişmək','payment-delete':'qeyd olunmuş ödənişi silmək','discount':'ödəniş ekranında endirim etmək və ya qalan borcu silmək (səbəb məcburi; pul sayılmır)','contract-status':'müqavilənin statusunu əllə dəyişmək (Normal, Gecikmə, Məhkəmə, İcra…); ödəniş zamanı avtomatik dəyişiklik bu hüquqdan asılı deyil'};
+const UA_EXTRA_HINT={'fs-block-approve':'qadağa olan (məhkəmə/icra, 4-dən çox ödənilməmiş taksit) mobil satışı «Sahə satışlarının yoxlanması» ekranında rəhbərin razılığı ilə, səbəb yazaraq təsdiq etmək','sms-resend':'«SMS-lər» hesabatından göndərilməmiş SMS-i yenidən göndərmək','goods-return':'ödəniş ekranında "Mal qaytarılması" qeydi','court-notes':'müqavilədə məhkəmə qeydi əlavə etmək / silmək','export':'hesabatları Excelə yükləmək (hər export logda qalır)','payment-edit':'qeyd olunmuş ödənişin məbləğini/tarixini dəyişmək','payment-delete':'qeyd olunmuş ödənişi silmək','discount':'ödəniş ekranında endirim etmək və ya qalan borcu silmək (səbəb məcburi; pul sayılmır)','contract-status':'müqavilənin statusunu əllə dəyişmək (Normal, Gecikmə, Məhkəmə, İcra…); ödəniş zamanı avtomatik dəyişiklik bu hüquqdan asılı deyil'};
 const UA_SCOPE_TYPES=[['salespeople','Satıcılar'],['collectors','Təhsilatçılar'],['curators','Kuratorlar']];
 let ua={loaded:false,users:[],people:{},screens:[],extras:[],selectedId:null,orig:null,draft:null,preview:null,msg:'',msgOk:true};
 let uaPreviewTimer=null, uaPreviewReq=0;
@@ -6197,6 +6359,8 @@ document.addEventListener('click', async (e)=>{
   if(action==='fs-open'){ await withButtonLoading(btn, ()=>openFieldSale(btn.dataset.id)); return; }
   if(action==='fs-approve'){ await withButtonLoading(btn, ()=>fsDecide('approve')); return; }
   if(action==='fs-reject'){ await withButtonLoading(btn, ()=>fsDecide('reject')); return; }
+  if(action==='fs-similar'){ await withButtonLoading(btn, ()=>fsSimilarSearch()); return; }
+  if(action==='fs-link'){ await withButtonLoading(btn, ()=>fsLink(btn.dataset.id, btn.dataset.name||'')); return; }
   if(action==='sb-reset'){ resetSbFilters(); renderSmsBulk(true); return; }
   if(action==='sb-all'){ sbResultRows().forEach(r=>{ if(sbSelectable(r)) sbR.sel.add(r.id); }); refreshSb(); return; }
   if(action==='sb-none'){ sbR.sel.clear(); refreshSb(); return; }
@@ -6251,6 +6415,7 @@ document.addEventListener('click', async (e)=>{
     if(key==='report-closing'){ refreshBc(); return; }
     if(key==='report-discounts'){ refreshEn(); return; }
     if(key==='report-sms'){ refreshSm(); return; }
+    if(key==='report-risky-nofin'){ refreshRn(); return; }
     if(key==='field-sales-review'){ refreshFs(); return; }
     if(key==='sms-bulk'){ refreshSb(); return; }
     if(key==='audit-log'){ loadAuditPage(); return; }
@@ -6309,6 +6474,8 @@ document.addEventListener('click', async (e)=>{
     document.querySelectorAll('.tabs .tab').forEach(t=>t.classList.toggle('active', t.dataset.tab===dpR.tab)); refreshDp(); return; }
   if(action==='mp-reset'){ resetMpFilters(); renderReportMonthlyPlan(); return; }
   if(action==='cp-reset'){ resetCpFilters(); renderReportCollectorPlan(); return; }
+  if(action==='rn-reset'){ resetRnFilters(); renderReportRiskyNofin(); return; }
+  if(action==='rn-cust'){ await withButtonLoading(btn, ()=>rnEditCustomer(btn.dataset.id)); return; }
   if(action==='mp-tab'){ mpR.tab=btn.dataset.tab==='detail'?'detail':'summary'; pageNum['report-monthly-plan']=1;
     document.querySelectorAll('.tabs .tab').forEach(t=>t.classList.toggle('active', t.dataset.tab===mpR.tab)); refreshMp(); return; }
   if(action==='cs-open-contract'){ await ctOpen(id, true); return; }    // dəyişiklik hüququ → redaktə forması, yoxdursa kart
@@ -6414,6 +6581,7 @@ document.addEventListener('change', (e)=>{
   if(ds.rcfilter){ rcFilters[ds.rcfilter]=t.value; updateReportDirty('report-calls'); return; }
   if(ds.bcfilter){ bcFilters[ds.bcfilter]=t.value; updateReportDirty('closing'); return; }
   if(ds.enfilter){ enFilters[ds.enfilter]=t.value; updateReportDirty('discounts'); return; }
+  if(ds.rnfilter){ rnFilters[ds.rnfilter]=t.value; updateReportDirty('risky-nofin'); return; }
   if(ds.smfilter){ smFilters[ds.smfilter]=filterVal(t); updateReportDirty('sms'); return; }
   if(ds.fsfilter){ fsFilters[ds.fsfilter]=t.value; updateReportDirty('field-sales'); return; }
   if(ds.sbfilter){ sbFilters[ds.sbfilter]=t.value; updateReportDirty('sms-bulk'); return; }

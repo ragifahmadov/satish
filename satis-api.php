@@ -64,11 +64,13 @@ if ($old = $ex->fetch()) {
 if ($op === 'otp-send') {
     [$err, $b] = fs_validate_basic($body);
     if ($err !== '') fail(400, $err);
+    fs_block_or_fail($pdo, $b['fin'], 'OTP göndərilməzdən əvvəl');   // qadağa — SMS göndərilmir (QAYDALAR 58)
     fa_out(fs_otp_send($pdo, $ctx, $clientId, $sp, $b));
 }
 
 [$err, $v] = fs_validate($body);
 if ($err !== '') fail(400, $err);
+fs_block_or_fail($pdo, $v['fin'], 'yazılarkən');   // qadağa yazı anında yenidən yoxlanır (QAYDALAR 58)
 // OTP: kod və ya səbəb ilə OTP-siz (QAYDALAR 47)
 $skip = !empty($body['otpSkip']);
 $skipReason = mb_substr(trim((string) ($body['otpSkipReason'] ?? '')), 0, 250);

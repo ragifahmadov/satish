@@ -2,7 +2,10 @@
 // «Sahə satışlarının yoxlanması» (Satış (mobil) — 2-ci mərhələ; QAYDALAR 45; qaydalar field_sales.php-də).
 //   GET  field-sales-api.php?op=list&status=&from=&to=&satici=&otp=(verified|skipped|none)   — siyahı (Baxış; sahə satışı əhatəsi — satıcı)
 //   GET  field-sales-api.php?op=get&id=                          — kart: satış, vəsiqə şəkli, konum, FİN üzrə xəbərdarlıqlar (Baxış)
-//   POST field-sales-api.php?op=approve {id, fin?}               — təsdiq: müştəri (mövcud / yarımçıq) + yarımçıq müqavilə (Dəyişiklik)
+//   GET  field-sales-api.php?op=similar&id=&soyad=&ad=&ata=      — oxşar müştərilər: telefon + soyad/ad/ata adı (Baxış; yalnız əhatədəkilər; QAYDALAR 59)
+//   POST field-sales-api.php?op=link {id, customerId, fin?}      — «Bu müştəriyə bağla»: FİN müştəri kartına yazılır (Dəyişiklik; QAYDALAR 59)
+//   POST field-sales-api.php?op=approve {id, fin?, override?}    — təsdiq: müştəri (mövcud / yarımçıq) + yarımçıq müqavilə (Dəyişiklik);
+//        qadağa varsa — yalnız «Bloklu mobil satışı təsdiq» hüququ və səbəb (override) ilə
 //   POST field-sales-api.php?op=reject {id, reason}              — rədd, səbəb məcburi (Dəyişiklik)
 // Yazılar və log eyni tranzaksiyada (təsdiqdə bir opId). Şəklə baxış loga yazılmır (istifadəçi qərarı).
 header('Content-Type: application/json; charset=utf-8');
@@ -59,8 +62,16 @@ if ($method === 'GET' && $op === 'get') {
                 'sha256' => (string) ($x['metnSha256'] ?? ''), 'sentAt' => $bk($x['lastSentAt']), 'verifiedAt' => $bk($x['verifiedAt'])];
         }
     }
-    fr_out(['otp' => $otp, 'row' => fs_review_row($pdo, $r), 'look' => $r['status'] === 'new' ? fs_lookup($pdo, $r['fin'], $r['phone']) : null,
+    fr_out(['otp' => $otp, 'row' => fs_review_row($pdo, $r), 'look' => $r['status'] === 'new' ? fs_lookup($pdo, $r['fin'], $r['phone'], true) : null,
         'photo' => $p ? 'data:' . $p['mime'] . ';base64,' . $p['data'] : null, 'photoSize' => $p ? $p['width'] . '×' . $p['height'] : '', 'products' => $products]);
+}
+
+if ($method === 'GET' && $op === 'similar') {
+    fs_review_need($pdo, $ctx, 1, 'oxşar müştərilər');
+    $r = fs_review_get($pdo, $ctx, (string) ($_GET['id'] ?? ''));
+    if (!$r) fail(404, 'Satış tapılmadı və ya əhatənizdə deyil.');
+    $cut = function ($k) { return mb_substr(trim((string) ($_GET[$k] ?? '')), 0, 60); };
+    fr_out(fs_similar($pdo, $ctx, $r, $cut('soyad'), $cut('ad'), $cut('ata')));
 }
 
 if ($method !== 'POST') fail(400, 'Naməlum əməliyyat');
@@ -68,7 +79,11 @@ $body = json_decode(file_get_contents('php://input'), true);
 if (!is_array($body)) fail(400, 'Sorğu düzgün deyil.');
 if ($op === 'approve') {
     fs_review_need($pdo, $ctx, 2, 'təsdiq');
-    fr_out(['row' => fs_approve($pdo, $ctx, (string) ($body['id'] ?? ''), isset($body['fin']) ? (string) $body['fin'] : null)]);
+    fr_out(['row' => fs_approve($pdo, $ctx, (string) ($body['id'] ?? ''), isset($body['fin']) ? (string) $body['fin'] : null, isset($body['override']) ? mb_substr((string) $body['override'], 0, 300) : null)]);
+}
+if ($op === 'link') {
+    fs_review_need($pdo, $ctx, 2, 'müştəriyə bağlama');
+    fr_out(['row' => fs_link($pdo, $ctx, (string) ($body['id'] ?? ''), (string) ($body['customerId'] ?? ''), isset($body['fin']) ? (string) $body['fin'] : null)]);
 }
 if ($op === 'reject') {
     fs_review_need($pdo, $ctx, 2, 'rədd');

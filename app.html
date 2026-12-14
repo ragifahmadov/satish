@@ -333,8 +333,7 @@ let paymentSums={};   // müqavilə id -> ödənişlərin cəmi (geri qaytarma x
 let discountSums={};  // müqavilə id -> endirim / borcun silinməsi cəmi (paymentSums-a DAXİLDİR; pul deyil — «Toplanmış»dan çıxılır)
 let returnSums={};    // müqavilə id -> geri qaytarılan (mal qaytarılması) məbləğ, müsbət ədəd
 let paymentLast={};   // müqavilə id -> ən son real ödəniş tarixi (YYYY-MM-DD)
-let dashMonthTotal=0; // bu ay toplanan (idarə paneli)
-let dashRet={count:0,total:0,monthCount:0,monthTotal:0,discCount:0,discTotal:0,discMonthCount:0,discMonthTotal:0}; // geri qaytarmalar (idarə paneli)
+let dashData=null;      // İdarə paneli: bütün kartlar serverdən bir sorğuda (report-api.php?report=dashboard, QAYDALAR 60)
 function upsertInState(col, item){
   if(!state[col] || !item || !item.id) return;
   const idx=state[col].findIndex(x=>x.id===item.id);
@@ -423,7 +422,6 @@ function currentYm(){ const d=new Date(); return d.getFullYear()+'-'+String(d.ge
 let periodsData={periods:[],today:'',yesterday:'',canClose:false,canReopen:false};
 let periodsP=null;
 let dashSelId='';        // İdarə panelində seçilmiş ay (boş = cari açıq ay)
-let dashSnap=null;       // bağlı ayın şəkli (anlıq kartlar)
 function loadPeriods(force){
   if(!periodsP || force){
     periodsP=fetch('periods-api.php?op=list').then(r=>r.ok?r.json():null).catch(()=>null)
@@ -455,7 +453,6 @@ function dashPeriod(){
   const last=l.toISOString().slice(0,10);
   return {from, to, last, label:fmtDate(from).slice(0,5)+' – '+fmtDate(last).slice(0,5)};
 }
-function inDashPeriod(d){ const p=dashPeriod(); return !!d && d>=p.from && d<p.to; }
 
 // Ödəniş qrafiki: müştəriyə ödənişə başlamaq üçün 40 gün güzəşt verilir — 1-ci taksitin AYI = müqavilə tarixi + 40 gün
 // düşən ay, sonrakılar hər növbəti ay (gün vacib deyil, taksit ay ərzində ödənilir). Serverdəki schedule_due_count() ilə EYNİ qayda.
@@ -601,7 +598,7 @@ document.addEventListener('DOMContentLoaded', ()=>{
 // Hər ekranın faktiki ehtiyac duyduğu cədvəllər (ad/borc kimi hesablanan
 // sahələr üçün başqa cədvəllərə də baxmaq lazım ola bilər).
 const SCREEN_DEPS={
-  dashboard:['periods','contracts','paymentSums','customers','dashMonth','dashRet','dashSnap','lookup_types','lookup_values'],
+  dashboard:['periods','dash'],   // müqavilə/müştəri siyahısı yüklənmir — kartlar serverdən (QAYDALAR 60)
   periods:['periods'],
   salespeople:['salespeople'],
   collectors:['collectors'],
@@ -652,14 +649,11 @@ const PSEUDO_LOADERS={
   },
   paymentLast: async ()=>{ paymentLast=await apiPaymentLast(); },
   periods: async ()=>{ await loadPeriods(true); },
-  dashMonth: async ()=>{ await loadPeriods(); dashMonthTotal=await apiMonthSum(dashPeriod()); },
-  dashRet: async ()=>{ await loadPeriods(); dashRet=await apiReturnTotals(dashPeriod()); },
-  dashSnap: async ()=>{
-    await loadPeriods(); const p=dashPeriod(); dashSnap=null;
-    if(!p.closed) return;
-    const r=await fetch('periods-api.php?op=dash&id='+encodeURIComponent(p.id));
-    if(!r.ok) throw new Error(await readErr(r,'Yükləmə xətası (ayın şəkli)'));
-    dashSnap=(await r.json()).snapshot;
+  dash: async ()=>{
+    await loadPeriods(); const p=dashPeriod();
+    const r=await fetch('report-api.php?report=dashboard&from='+p.from+'&to='+p.to+(p.closed?'&pid='+encodeURIComponent(p.id):''));
+    if(!r.ok) throw new Error(await readErr(r,'Yükləmə xətası (idarə paneli)'));
+    dashData=await r.json();
   },
 };
 async function ensureLoaded(cols){
@@ -688,6 +682,7 @@ async function renderScreen(){
     setContent(`<div class="topbar"><div><h1>İcazə yoxdur</h1><div class="sub">Bu ekrana girişiniz yoxdur. Lazım olarsa admin ilə əlaqə saxlayın.</div></div></div>`);
     return;
   }
+  if(currentScreen==='dashboard') loadedCols.delete('dash');   // panel hər açılanda təzə rəqəmlər (başqalarının dəyişiklikləri də)
   const deps=SCREEN_DEPS[currentScreen]||[];
   const needFetch=deps.some(c=>!loadedCols.has(c));
   if(needFetch){
@@ -739,23 +734,14 @@ async function renderScreen(){
 
 /* ============ DASHBOARD ============ */
 function renderDashboard(){
-  const open=state.contracts.filter(c=>!isClosed(c) && !isIncomplete(c));   // bağlı və yarımçıq müqavilələr cəmlərdə iştirak etmir
-  const totalSales=open.reduce((s,c)=>s+contractNetSale(c),0);
-  const totalPaid=open.reduce((s,c)=>s+contractPaidSum(c.id)-(Number(discountSums[c.id])||0),0);   // endirim pul deyil
-  const totalIlkin=open.reduce((s,c)=>s+(Number(c.ilkinOdenis)||0),0);
-  const totalDebt=open.reduce((s,c)=>s+contractDebt(c),0);
-  const thisMonth=dashMonthTotal;
-  // Dövrdə bağlanan müqavilələr: statusu «Bağlı» olan və status tarixi hesabat dövrünə (keçmiş ayın 5-i — cari ayın 4-ü) düşənlər
-  // (tam ödənişlə avtomatik və ya əllə bağlanma; əhatə serverdə tətbiq olunub — state.contracts yalnız görünənlərdir)
+  // Bütün rəqəmlər serverdən (report-api.php?report=dashboard, QAYDALAR 60): əhatə və hesab qaydası serverdədir,
+  // müqavilə/müştəri siyahısı brauzerə yüklənmir. Bağlanmış ay seçilibsə «anlıq» kartlar ayın şəklindən (snapshot).
+  const d=dashData||{kpi:{},ret:{},recent:[],snapshot:null};
+  const k=d.kpi||{}, ret=d.ret||{};
   const per=dashPeriod();
-  let closedThisMonth=state.contracts.filter(c=>isClosed(c) && inDashPeriod(c.statusTarix||'')).length;
-  // Bağlanmış ay seçilibsə «anlıq» kartlar bağlanma anındakı şəkildəndir (son tarixə görə), əhatə serverdə
-  const snap=per.closed?dashSnap:null;
-  const kActive=snap?snap.active:open.length, kSales=snap?snap.sales:totalSales, kColl=snap?snap.collectedTotal:totalPaid+totalIlkin, kDebt=snap?snap.debt:totalDebt;
-  if(snap) closedThisMonth=snap.closed;
-  // Dövrdə yeni müqavilələr: müqavilə tarixi hesabat dövrünə düşür (yarımçıq — sahə satışı, nömrəsiz/müddətsiz — sayılmır; bağlananlar da sayılır)
-  const newThisPeriod=state.contracts.filter(c=>!isIncomplete(c) && inDashPeriod(c.tarix||''));
-  const newSum=newThisPeriod.reduce((s,c)=>s+(Number(c.meblag)||0),0);
+  const snap=per.closed?d.snapshot:null;
+  const kActive=snap?snap.active:(k.active||0), kSales=snap?snap.sales:(k.sales||0), kColl=snap?snap.collectedTotal:(k.collected||0), kDebt=snap?snap.debt:(k.debt||0);
+  const closedThisMonth=snap?snap.closed:(k.closed||0);
   const plist=(periodsData.periods||[]).slice().reverse();
   setContent(`
     <div class="topbar"><div><h1>İdarə paneli</h1><div class="sub">Ümumi vəziyyətə baxış · hesabat dövrü: <strong>${fmtDate(per.from)} – ${fmtDate(per.last)}</strong>${plist.length?` (${esc(per.label)}${per.closed?', bağlanıb':', cari'})`:''}</div></div>
@@ -766,23 +752,21 @@ function renderDashboard(){
       <div class="card kpi"><div class="lbl">Ümumi satış məbləği</div><div class="val">${fmtMoney(kSales)}</div></div>
       <div class="card kpi"><div class="lbl">Toplanmış məbləğ</div><div class="val">${fmtMoney(kColl)}</div></div>
       <div class="card kpi"><div class="lbl">Qalan ümumi borc</div><div class="val" style="color:var(--red)">${fmtMoney(kDebt)}</div></div>
-      <div class="card kpi"><div class="lbl">Toplanan (${per.label})</div><div class="val" style="color:var(--green)">${fmtMoney(thisMonth)}</div></div>
-      <div class="card kpi" id="kpi-new-month"><div class="lbl">Yeni müqavilələr (${per.label})</div><div class="val">${newThisPeriod.length}</div>
-        <div class="muted" style="font-size:12px;margin-top:4px;">satış: ${fmtMoney(newSum)}</div></div>
+      <div class="card kpi"><div class="lbl">Toplanan (${per.label})</div><div class="val" style="color:var(--green)">${fmtMoney(k.month||0)}</div></div>
+      <div class="card kpi" id="kpi-new-month"><div class="lbl">Yeni müqavilələr (${per.label})</div><div class="val">${k.newCount||0}</div>
+        <div class="muted" style="font-size:12px;margin-top:4px;">satış: ${fmtMoney(k.newSum||0)}</div></div>
       <div class="card kpi" id="kpi-closed-month"><div class="lbl">Bağlanan müqavilələr (${per.label})</div><div class="val">${closedThisMonth}</div></div>
-      <div class="card kpi" id="kpi-returns"><div class="lbl">Geri qaytarmalar</div><div class="val" style="color:var(--red)">${fmtMoney(dashRet.total)}</div>
-        <div class="muted" style="font-size:12px;margin-top:4px;">${dashRet.count} əməliyyat · ${per.label}: ${dashRet.monthCount} / ${fmtMoney(dashRet.monthTotal)}</div></div>
-      <div class="card kpi" id="kpi-discounts"><div class="lbl">Endirimlər (${per.label})</div><div class="val" style="color:#B7791F">${fmtMoney(dashRet.discMonthTotal||0)}</div>
-        <div class="muted" style="font-size:12px;margin-top:4px;">${dashRet.discMonthCount||0} əməliyyat · cəmi: ${dashRet.discCount||0} / ${fmtMoney(dashRet.discTotal||0)}</div></div>
+      <div class="card kpi" id="kpi-returns"><div class="lbl">Geri qaytarmalar</div><div class="val" style="color:var(--red)">${fmtMoney(ret.total||0)}</div>
+        <div class="muted" style="font-size:12px;margin-top:4px;">${ret.count||0} əməliyyat · ${per.label}: ${ret.monthCount||0} / ${fmtMoney(ret.monthTotal||0)}</div></div>
+      <div class="card kpi" id="kpi-discounts"><div class="lbl">Endirimlər (${per.label})</div><div class="val" style="color:#B7791F">${fmtMoney(ret.discMonthTotal||0)}</div>
+        <div class="muted" style="font-size:12px;margin-top:4px;">${ret.discMonthCount||0} əməliyyat · cəmi: ${ret.discCount||0} / ${fmtMoney(ret.discTotal||0)}</div></div>
     </div>
     <div class="section-title">Son müqavilələr</div>
     <div class="card">
       <div class="table-scroll"><table><thead><tr><th>Müqavilə №</th><th>Müştəri</th><th>Tarix</th><th class="num">Məbləğ</th><th class="num">Qalıq borc</th></tr></thead>
       <tbody>${
-        open.slice().sort((a,b)=>(b.tarix||'').localeCompare(a.tarix||'')).slice(0,6).map(c=>{
-          const debt=contractDebt(c);
-          return `<tr><td>${esc(c.nomre)}</td><td>${esc(customerName(c.customerId))}</td><td>${fmtDate(c.tarix)}</td><td class="num">${fmtMoney(c.meblag)}</td><td class="num"><span class="tag ${debt>0?'tag-red':'tag-green'}">${fmtMoney(debt)}</span></td></tr>`;
-        }).join('') || '<tr><td colspan="5" class="empty">Hələ müqavilə yoxdur</td></tr>'
+        (d.recent||[]).map(c=>`<tr><td>${esc(c.nomre)}</td><td>${esc(c.cust)}</td><td>${fmtDate(c.tarix)}</td><td class="num">${fmtMoney(c.meblag)}</td><td class="num"><span class="tag ${c.debt>0?'tag-red':'tag-green'}">${fmtMoney(c.debt)}</span></td></tr>`).join('')
+        || '<tr><td colspan="5" class="empty">Hələ müqavilə yoxdur</td></tr>'
       }</tbody></table></div>
     </div>
   `);
@@ -1959,7 +1943,6 @@ function recalcContractPaymentAggregates(cid){
   if(ret) returnSums[cid]=ret; else delete returnSums[cid];
   if(last) paymentLast[cid]=last; else delete paymentLast[cid];
 }
-function monthPart(p){ return (!p || isReturnPayment(p) || isDiscountPayment(p) || !inDashPeriod(p.odemeTarixi||''))?0:(Number(p.meblag)||0); }   // İdarə panelinin dövrü
 function openPaymentEdit(id){
   const p=byId(state.payments,id);
   if(!p) return;
@@ -1998,12 +1981,10 @@ async function submitPaymentEdit(form){
     body.qeyd=q;
   }
   try{
-    const before=monthPart(p);
     const saved=await apiUpdate('payments', p.id, body);
     if(saved._contract){ upsertInState('contracts', saved._contract); delete saved._contract; }   // status avtomatik dəyişdisə
     upsertInState('payments', saved);
     recalcContractPaymentAggregates(saved.contractId);
-    dashMonthTotal+=monthPart(saved)-before;
     closeModal();
     renderScreen();
   }catch(err){
@@ -2019,7 +2000,6 @@ async function deletePayment(id){
     const res=await apiDelete('payments', id);
     if(res && res._contract) upsertInState('contracts', res._contract);   // status avtomatik dəyişdisə
   }catch(err){ alert('Silinmədi: '+err.message); return; }
-  dashMonthTotal-=monthPart(p);
   removeFromState('payments', id);
   recalcContractPaymentAggregates(p.contractId);
   renderScreen();
@@ -2071,8 +2051,6 @@ async function submitDiscount(form){
     if(saved._contract){ upsertInState('contracts', saved._contract); delete saved._contract; }   // tam silinibsə → avtomatik «Bağlı»
     upsertInState('payments', saved);
     recalcContractPaymentAggregates(saved.contractId);
-    if(inDashPeriod(date)){ dashRet.discMonthCount=(dashRet.discMonthCount||0)+1; dashRet.discMonthTotal=(dashRet.discMonthTotal||0)+amount; }
-    dashRet.discCount=(dashRet.discCount||0)+1; dashRet.discTotal=(dashRet.discTotal||0)+amount;
     closeModal();
     renderScreen();
   }catch(e){ err('Yadda saxlanmadı: '+e.message); }
@@ -2125,7 +2103,6 @@ async function recordQuickPayment(contractId){
     } else {
       paymentSums[cid]=(Number(paymentSums[cid])||0)+amt;
       if(amt>0 && (!paymentLast[cid] || date>paymentLast[cid])) paymentLast[cid]=date;
-      if(inDashPeriod(date)) dashMonthTotal+=amt;
     }
     renderScreen();
   }catch(err){
@@ -4553,7 +4530,7 @@ async function periodsPost(op, body){
   return r.json();
 }
 function periodsChanged(){   // ay dəyişəndə idarə panelinin dövrü də dəyişir
-  ['periods','dashMonth','dashRet','dashSnap'].forEach(k=>loadedCols.delete(k));
+  ['periods','dash'].forEach(k=>loadedCols.delete(k));
   dashSelId='';
 }
 function renderPeriods(){
@@ -6568,7 +6545,7 @@ document.addEventListener('change', (e)=>{
   }
   const t=e.target; if(!t) return;
   if(t.id==='qp-return'){ updateReturnToggleUi(t.checked); return; }
-  if(t.id==='dash-period'){ dashSelId=t.value; ['dashMonth','dashRet','dashSnap'].forEach(k=>loadedCols.delete(k)); renderScreen(); return; }
+  if(t.id==='dash-period'){ dashSelId=t.value; loadedCols.delete('dash'); renderScreen(); return; }
   if(t.id==='pc-son'){ loadPeriodPreview(); return; }
   if(t.id==='per-init-start'){ const n=document.getElementById('per-init-name'); if(n && t.value) n.value=periodSuggestName(t.value); return; }
   if(t.id==='contracts-status-filter'){ contractStatusFilter=t.value; pageNum.contracts=1; const sv=document.getElementById('search-contracts'); renderContracts(sv?sv.value:''); return; }

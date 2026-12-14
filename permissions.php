@@ -79,7 +79,7 @@ function perm_level_labels() {
 // "Ekrana baxış" hüququ olmayan istifadəçi başqa ekran üçün lazım olan sahələri YALNIZ yığcam şəkildə (ad kimi) alır.
 function perm_screen_needs() {
     return [
-        'dashboard' => ['contracts' => 'ref', 'customers' => 'ref', '@sums' => 1, '@month' => 1, 'lookup_types' => 'ref', 'lookup_values' => 'ref'],
+        'dashboard' => ['@month' => 1],   // kartlar report-api.php?report=dashboard-dan (QAYDALAR 60); @month — köhnə agg=month|ret uyğunluğu üçün
         'salespeople' => ['salespeople' => 'full'],
         'collectors' => ['collectors' => 'full'],
         'curators' => ['curators' => 'full'],

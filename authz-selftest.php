@@ -363,6 +363,22 @@ t('OTP: növ reyestrdə, {kod} OTP-də icazəlidir, digər növlərdə yox; kod 
 $smsC = sms_config();
 t('SMS: provayder ' . ($smsC['ok'] ? 'QURULUB (SMS_USER / SMS_PASS / SMS_NUMBER_ID var)' : 'QURULMAYIB — SMS göndərilməyəcək'), true);
 
+/* ---------- İdarə paneli serverdə (QAYDALAR 60) — sorğu real bazada işləyir ---------- */
+t('İdarə paneli: müqavilə/müştəri siyahısı və ödəniş cəmləri verilmir (kartlar report-api.php?report=dashboard-dan)',
+    perm_screen_needs()['dashboard'] === ['@month' => 1] && authz_read_tier(mk(['dashboard' => 1]), 'contracts') === null
+    && authz_read_tier(mk(['dashboard' => 1]), 'customers') === null && !authz_has_flag(mk(['dashboard' => 1]), '@sums'));
+$dsF = date('Y-m-d', strtotime('-40 days')); $dsT = date('Y-m-d', strtotime('+1 day'));
+$dsA = dash_summary($pdo, ['role' => 'admin'], $dsF, $dsT);
+$dsIds = contract_status_ids($pdo); $dsB = (string) ($dsIds['bagli'] ?? '');
+$dsQ = $pdo->prepare("SELECT COUNT(*) FROM contracts c WHERE COALESCE(c.statusId, '') <> ? AND " . fs_complete_sql('c')); $dsQ->execute([$dsB]);
+$dsM = $pdo->prepare("SELECT COALESCE(SUM(meblag), 0) FROM payments WHERE odemeTarixi >= ? AND odemeTarixi < ? AND (emeliyyatNovu IS NULL OR emeliyyatNovu NOT IN ('Geri qaytarma', 'Endirim'))"); $dsM->execute([$dsF, $dsT]);
+t('İdarə paneli (admin, son 40 gün): aktiv müqavilə sayı və «Toplanan» ayrıca sorğu ilə eyni; «Son müqavilələr» ≤ 6',
+    $dsA['kpi']['active'] === (int) $dsQ->fetchColumn() && abs($dsA['kpi']['month'] - (float) $dsM->fetchColumn()) < 0.01 && count($dsA['recent']) <= 6,
+    json_encode($dsA['kpi']));
+t('İdarə paneli: əhatədə heç nə seçilməyib — bütün kartlar 0',
+    ($e = dash_summary($pdo, mk(['dashboard' => 1], [], 'selected', ['salespeople' => [], 'collectors' => [], 'curators' => []]), $dsF, $dsT))['kpi']['active'] === 0
+    && $e['kpi']['month'] == 0 && $e['ret']['count'] === 0 && $e['recent'] === []);
+
 /* ---------- nəticə ---------- */
 $fail = 0;
 foreach ($results as $r) { if (!$r[1]) $fail++; }

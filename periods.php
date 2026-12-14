@@ -187,6 +187,90 @@ function period_summary($pdo, $ctx, $from, $to) {
     return $s;
 }
 
+// İdarə paneli kartları (report-api.php?report=dashboard; QAYDALAR 60). Dövr [$from, $to) — $to daxil DEYİL.
+// Qaydalar köhnə brauzer hesabı (renderDashboard) ilə eynidir — phpit [AQ] tutuşdurur; authz-selftest real MySQL-də işlədir.
+function dash_summary($pdo, $ctx, $from, $to) {
+    $ids = contract_status_ids($pdo);
+    $closedId = (string) ($ids['bagli'] ?? '');
+    $isClosed = $closedId !== '' ? "COALESCE(c.statusId, '') = " . $pdo->quote($closedId) : '0=1';
+    $fs = fs_complete_sql('c');
+    $open = "(NOT ($isClosed) AND $fs)";
+    $sums = "SELECT contractId,
+            SUM(CASE WHEN emeliyyatNovu = 'Geri qaytarma' THEN 0 ELSE meblag END) AS paid,
+            SUM(CASE WHEN emeliyyatNovu = 'Geri qaytarma' THEN -meblag ELSE 0 END) AS ret,
+            SUM(CASE WHEN emeliyyatNovu = 'Endirim' THEN meblag ELSE 0 END) AS disc
+        FROM payments GROUP BY contractId";
+
+    [$cSql, $cP] = authz_contract_scope($ctx, 'c', 'dc');
+    $st = $pdo->prepare("SELECT
+            COALESCE(SUM(CASE WHEN $open THEN 1 ELSE 0 END), 0) AS active,
+            COALESCE(SUM(CASE WHEN $open THEN COALESCE(c.meblag, 0) - COALESCE(ps.ret, 0) ELSE 0 END), 0) AS sales,
+            COALESCE(SUM(CASE WHEN $open THEN COALESCE(ps.paid, 0) - COALESCE(ps.disc, 0) + COALESCE(c.ilkinOdenis, 0) ELSE 0 END), 0) AS coll,
+            COALESCE(SUM(CASE WHEN $open THEN COALESCE(c.meblag, 0) - COALESCE(ps.ret, 0) - COALESCE(c.ilkinOdenis, 0) - COALESCE(ps.paid, 0) ELSE 0 END), 0) AS debt,
+            COALESCE(SUM(CASE WHEN $isClosed AND c.statusTarix >= :f1 AND c.statusTarix < :t1 THEN 1 ELSE 0 END), 0) AS closedN,
+            COALESCE(SUM(CASE WHEN $fs AND c.tarix >= :f2 AND c.tarix < :t2 THEN 1 ELSE 0 END), 0) AS newN,
+            COALESCE(SUM(CASE WHEN $fs AND c.tarix >= :f3 AND c.tarix < :t3 THEN COALESCE(c.meblag, 0) ELSE 0 END), 0) AS newSum
+        FROM contracts c LEFT JOIN ($sums) ps ON ps.contractId = c.id
+        WHERE $cSql");
+    $st->execute(array_merge($cP, [':f1' => $from, ':t1' => $to, ':f2' => $from, ':t2' => $to, ':f3' => $from, ':t3' => $to]));
+    $a = $st->fetch();
+
+    // Ödəniş aqreqatları — api.php agg=month / agg=ret ilə eyni süzgəc (admin üçün müqaviləyə JOIN yoxdur)
+    [$pSql, $pP] = authz_contract_scope($ctx, 'c', 'dp');
+    $pf = authz_scoped($ctx) ? " AND p.contractId IN (SELECT c.id FROM contracts c WHERE $pSql)" : '';
+    if (!authz_scoped($ctx)) { $pP = []; }
+    $q = $pdo->prepare("SELECT
+            COALESCE(SUM(CASE WHEN (p.emeliyyatNovu IS NULL OR p.emeliyyatNovu NOT IN ('Geri qaytarma', 'Endirim')) AND p.odemeTarixi >= :m1 AND p.odemeTarixi < :n1 THEN p.meblag ELSE 0 END), 0) AS month,
+            COALESCE(SUM(CASE WHEN p.emeliyyatNovu = 'Geri qaytarma' THEN 1 ELSE 0 END), 0) AS rn,
+            COALESCE(SUM(CASE WHEN p.emeliyyatNovu = 'Geri qaytarma' THEN -p.meblag ELSE 0 END), 0) AS rt,
+            COALESCE(SUM(CASE WHEN p.emeliyyatNovu = 'Geri qaytarma' AND p.odemeTarixi >= :m2 AND p.odemeTarixi < :n2 THEN 1 ELSE 0 END), 0) AS rmn,
+            COALESCE(SUM(CASE WHEN p.emeliyyatNovu = 'Geri qaytarma' AND p.odemeTarixi >= :m3 AND p.odemeTarixi < :n3 THEN -p.meblag ELSE 0 END), 0) AS rmt,
+            COALESCE(SUM(CASE WHEN p.emeliyyatNovu = 'Endirim' THEN 1 ELSE 0 END), 0) AS dn,
+            COALESCE(SUM(CASE WHEN p.emeliyyatNovu = 'Endirim' THEN p.meblag ELSE 0 END), 0) AS dt,
+            COALESCE(SUM(CASE WHEN p.emeliyyatNovu = 'Endirim' AND p.odemeTarixi >= :m4 AND p.odemeTarixi < :n4 THEN 1 ELSE 0 END), 0) AS dmn,
+            COALESCE(SUM(CASE WHEN p.emeliyyatNovu = 'Endirim' AND p.odemeTarixi >= :m5 AND p.odemeTarixi < :n5 THEN p.meblag ELSE 0 END), 0) AS dmt
+        FROM payments p WHERE 1=1 $pf");
+    $qp = $pP;
+    for ($i = 1; $i <= 5; $i++) { $qp[':m' . $i] = $from; $qp[':n' . $i] = $to; }
+    $q->execute($qp);
+    $b = $q->fetch();
+
+    // Son müqavilələr: açıq, müqavilə tarixinə görə ən yeni 6 (bərabər tarixdə — əvvəl yaradılan, brauzerdəki sabit sıralama kimi)
+    [$rSql, $rP] = authz_contract_scope($ctx, 'c', 'dr');
+    $rs = $pdo->prepare("SELECT c.id, c.nomre, c.tarix, c.meblag, c.ilkinOdenis, cu.soyad, cu.ad, cu.ataAdi, cu.finKod
+        FROM contracts c LEFT JOIN customers cu ON cu.id = c.customerId
+        WHERE $rSql AND $open ORDER BY c.tarix DESC, c.createdAt ASC LIMIT 6");
+    $rs->execute($rP);
+    $recentRows = $rs->fetchAll();
+    $recent = [];
+    if ($recentRows) {
+        $ph = []; $pp = [];
+        foreach ($recentRows as $i => $r) { $ph[] = ':rc' . $i; $pp[':rc' . $i] = $r['id']; }
+        $s2 = $pdo->prepare("SELECT contractId,
+                SUM(CASE WHEN emeliyyatNovu = 'Geri qaytarma' THEN 0 ELSE meblag END) AS paid,
+                SUM(CASE WHEN emeliyyatNovu = 'Geri qaytarma' THEN -meblag ELSE 0 END) AS ret
+            FROM payments WHERE contractId IN (" . implode(',', $ph) . ") GROUP BY contractId");
+        $s2->execute($pp);
+        $ps = [];
+        foreach ($s2->fetchAll() as $r) { $ps[$r['contractId']] = $r; }
+        foreach ($recentRows as $r) {
+            $x = $ps[$r['id']] ?? ['paid' => 0, 'ret' => 0];
+            $name = audit_full_name($r);
+            if ($name === '') { $name = trim((string) ($r['finKod'] ?? '')) !== '' ? 'FİN ' . $r['finKod'] : '—'; }
+            $recent[] = ['id' => (string) $r['id'], 'nomre' => (string) ($r['nomre'] ?? ''), 'cust' => $name, 'tarix' => (string) ($r['tarix'] ?? ''),
+                'meblag' => round((float) $r['meblag'], 2),
+                'debt' => round((float) $r['meblag'] - (float) $x['ret'] - (float) $r['ilkinOdenis'] - (float) $x['paid'], 2)];
+        }
+    }
+
+    return ['kpi' => ['active' => (int) $a['active'], 'sales' => round((float) $a['sales'], 2), 'collected' => round((float) $a['coll'], 2),
+            'debt' => round((float) $a['debt'], 2), 'month' => round((float) $b['month'], 2), 'closed' => (int) $a['closedN'],
+            'newCount' => (int) $a['newN'], 'newSum' => round((float) $a['newSum'], 2)],
+        'ret' => ['count' => (int) $b['rn'], 'total' => round((float) $b['rt'], 2), 'monthCount' => (int) $b['rmn'], 'monthTotal' => round((float) $b['rmt'], 2),
+            'discCount' => (int) $b['dn'], 'discTotal' => round((float) $b['dt'], 2), 'discMonthCount' => (int) $b['dmn'], 'discMonthTotal' => round((float) $b['dmt'], 2)],
+        'recent' => $recent];
+}
+
 // Bağlı ayın «anlıq» kartları — bağlanma anındakı şəkildən (əhatə: müqavilənin bugünkü təyinatı ilə)
 function period_snapshot_summary($pdo, $ctx, $p) {
     [$cSql, $cP] = authz_contract_scope($ctx, 'c', 'ss');

@@ -40,6 +40,7 @@ $REPORT_SCREENS = [
     'sms' => 'report-sms',
     'risky-nofin' => 'report-risky-nofin',   // Hesabat: FİN-siz riskli müştərilər (QAYDALAR 59)
     'collector-plan' => 'report-collector-plan',   // Hesabat: Təhsilatçılar üzrə plan (əvvəl «Təhsilatçı hesabatları» ekranının tabı idi)
+    'dashboard' => 'dashboard',   // İdarə paneli: bütün kartlar bir sorğuda (QAYDALAR 60) — müqavilə/müştəri siyahısı brauzerə yüklənmir
 ];
 
 $report = (string) ($_GET['report'] ?? '');
@@ -63,6 +64,37 @@ function report_date_param($name) {
         fail(400, 'Tarix düzgün deyil (' . $name . ')');
     }
     return $v;
+}
+
+/* ---------- İdarə paneli (QAYDALAR 60) ----------
+   Əvvəl brauzer bütün müqavilələri + müştəriləri yükləyib kartları özü hesablayırdı; indi hamısı burada, bir sorğuda.
+   Qaydalar köhnə brauzer hesabı ilə EYNİDİR (phpit [AQ] tutuşdurur):
+     açıq = status «Bağlı» deyil VƏ yarımçıq (sahə satışı) deyil;
+     Ümumi satış = Σ(məbləğ − geri qaytarma); Toplanmış = Σ(ödəniş − endirim + ilkin); Qalan borc = Σ(xalis − ilkin − ödəniş(endirim daxil));
+     dövr [from, to) — to daxil DEYİL (brauzerdəki dashPeriod: hesabat ayı və ya «5-dən 5-dək»);
+     Toplanan = dövrdə ödənişlər (geri qaytarma/endirim xaric); Bağlanan = status Bağlı, status tarixi dövrdə;
+     Yeni = yarımçıq olmayan, müqavilə tarixi dövrdə (bağlananlar da), satış = ümumi məbləğ;
+     Geri qaytarma/Endirim = bütün görünən müqavilələr (bağlılar da) — cəmi + dövrdə (api.php agg=ret ilə eyni);
+     pid bağlanmış ayındırsa — «anlıq» kartlar ayın şəklindən (period_snapshot_summary).
+   Əhatə: authz_contract_scope (admin/əhatəsiz üçün əlavə şərt yoxdur). */
+if ($report === 'dashboard') {
+    $from = report_date_param('from');
+    $to = report_date_param('to');
+    if ($from >= $to) { fail(400, 'Başlanğıc tarixi son tarixdən kiçik olmalıdır.'); }
+    if ((strtotime($to) - strtotime($from)) > 400 * 86400) { fail(400, 'Dövr çox uzundur.'); }
+    $snapshot = null;
+    $pid = (string) ($_GET['pid'] ?? '');
+    if ($pid !== '') {
+        $per = null;
+        foreach (periods_all($pdo, true) as $p) { if ((string) $p['id'] === $pid) { $per = $p; break; } }
+        if ($per === null) { fail(404, 'Hesabat ayı tapılmadı.'); }
+        if ($per['status'] === 'bagli') { $snapshot = period_snapshot_summary($pdo, $ctx, $per); }
+    }
+
+    $d = dash_summary($pdo, $ctx, $from, $to);
+    header('Server-Timing: total;dur=' . round((microtime(true) - $t0) * 1000, 1));
+    echo json_encode(array_merge(['from' => $from, 'to' => $to], $d, ['snapshot' => $snapshot]), JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+    exit;
 }
 
 /* ---------- Təhsilat hesabatı ----------

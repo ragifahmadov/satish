@@ -388,3 +388,13 @@ Bu fayl brauzerdən açılmır (`.htaccess`). Yeni ekran/hesabat/skript əlavə 
      qaydaya düşənlər ⛔ ilə; «Qalıq borc (cəmi)» — onların qalıqlarının cəmi (qalıq = satış − qaytarma − ilkin − ödənişlər/endirim, ≥ 0).
      Ofis kartında: FİN üzrə bütün müştərilərin ümumi qalıq borcu (`fs_fin_debt`) və hər oxşar müştərinin ümumi qalıq borcu (`fs_customer_debt`). «Axtar» qaydası, Excel export + log. «FİN yaz» — müştəri forması hesabatın üstündə (52),
      saxlayandan sonra hesabat yenilənir. Qeyd: telefonla oxşar, amma bağlanmamış müştərinin qadağası təsdiqi BLOKLAMIR (yalnız kartda göstərilir) — bağlamaq ofisin qərarıdır.
+60. **İdarə paneli serverdə — server tərəfli səhifələmənin 1-ci mərhələsi** (`report-api.php?report=dashboard`, hesab `periods.php` → `dash_summary`; brauzer `renderDashboard`):
+   • Panel müqavilə/müştəri siyahısını və ödəniş cəmlərini YÜKLƏMİR: `SCREEN_DEPS.dashboard = ['periods','dash']`, server `perm_screen_needs()['dashboard'] = ['@month' => 1]`
+     (yalnız panel hüququ olan istifadəçi `api.php?col=contracts|customers` və `agg=sum`-u artıq ala bilmir — 403). Köhnə `agg=month|ret` uyğunluq üçün qalır.
+   • Bir sorğu, bir cavab: kartlar (`kpi`), geri qaytarma/endirim (`ret`), «Son müqavilələr» (`recent`, 6 sətir, ad + borc serverdə), bağlanmış ay seçilibsə `snapshot`
+     (`period_snapshot_summary`, periods-api `op=dash` ilə eyni). Parametrlər: `from`, `to` (to daxil DEYİL — brauzerdəki `dashPeriod()`), istəyə görə `pid`; ≤ 400 gün.
+   • Hesab qaydası köhnə brauzer hesabı ilə EYNİDİR: açıq = Bağlı deyil VƏ yarımçıq deyil; Ümumi satış = Σ(məbləğ − qaytarma); Toplanmış = Σ(ödəniş − endirim + ilkin);
+     Qalan borc = Σ(xalis − ilkin − ödəniş/endirim); Toplanan = dövrdə ödəniş (qaytarma/endirim xaric); Bağlanan = Bağlı, status tarixi dövrdə;
+     Yeni = yarımçıq olmayan, tarixi dövrdə, satış = ümumi məbləğ; Geri qaytarma/Endirim — bağlılar da. Dəyişəndə phpit [AQ] (köhnə ↔ yeni tutuşdurma) yenilənməlidir.
+   • Əhatə — `authz_contract_scope`; admin/əhatəsiz üçün əlavə şərt yoxdur. Bağlı təhsilatçı (mobil) — 403.
+   • Panel hər açılanda (və ay seçiləndə) təzə sorğu göndərir — yerli sayğac artırılması (köhnə `dashMonthTotal`, `dashRet`) yoxdur.

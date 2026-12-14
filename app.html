@@ -2350,11 +2350,13 @@ function renderReportCollectorPlan(){
 let rnR={rows:[], loading:false, err:'', loaded:false, req:0, applied:null};
 let rnFilters={tehsilatci:'', nov:''};
 function resetRnFilters(){ rnFilters={tehsilatci:'', nov:''}; }
-function rnRiskText(r){ return r.items.map(x=>(x.no||'—')+': '+(x.court?statusName(x.st)||'Məhkəmə/İcra':String(x.late).replace('.',',')+' taksit ödənilməyib')).join('; '); }
+function rnItemRisk(x){ return x.court?(statusName(x.st)||'Məhkəmə/İcra'):(x.late!=null?String(x.late).replace('.',',')+' taksit ödənilməyib':''); }
+function rnRiskText(r){ return r.items.map(x=>(x.no||'—')+': '+(x.risky?rnItemRisk(x)+', ':'')+'qalıq '+fmtMoney(x.qaliq)).join('; '); }
 const RN_COLUMNS=[
   {th:'<th>Müştəri</th>', xl:'Müştəri', type:'text', width:30, td:r=>`<td><strong>${esc(r.name||'—')}</strong></td>`, val:r=>r.name},
   {th:'<th>Əlaqə nömrəsi</th>', xl:'Əlaqə nömrəsi', type:'text', width:24, td:r=>`<td class="muted">${esc(r.tel.join(', ')||'—')}</td>`, val:r=>r.tel.join(', ')},
-  {th:'<th>Riskli müqavilələr</th>', xl:'Riskli müqavilələr', type:'text', width:50, td:r=>`<td style="font-size:12.5px;">${r.items.map(x=>`<div>${ctLinkHtml(x.cid,x.no)} — ${x.court?statusTagHtml(x.st):`<span class="tag tag-red">${esc(String(x.late).replace('.',','))} taksit ödənilməyib</span>`}</div>`).join('')}</td>`, val:r=>rnRiskText(r)},
+  {th:'<th>Açıq müqavilələr (qalıq)</th>', xl:'Açıq müqavilələr (qalıq)', type:'text', width:60, td:r=>`<td style="font-size:12.5px;">${r.items.map(x=>`<div>${ctLinkHtml(x.cid,x.no)} — ${statusTagHtml(x.st)}${x.risky&&!x.court?` <span class="tag tag-red">${esc(rnItemRisk(x))}</span>`:''}${x.risky?' <span title="Mobil satışı bloklayır" style="color:var(--red);">⛔</span>':''} <span class="muted">qalıq</span> ${fmtMoney(x.qaliq)}</div>`).join('')}</td>`, val:r=>rnRiskText(r)},
+  {th:'<th class="num">Qalıq borc<br>(cəmi)</th>', xl:'Qalıq borc (bütün açıq müqavilələr)', type:'money', width:16, td:r=>`<td class="num"><strong>${fmtMoney(r.qaliq)}</strong><div class="muted" style="font-size:11px;">${r.open} müqavilə</div></td>`, val:r=>r.qaliq},
   {th:'<th class="num">Məhkəmə/<br>İcra</th>', xl:'Məhkəmə/İcra (müqavilə)', type:'int', width:12, td:r=>`<td class="num">${r.court||''}</td>`, val:r=>r.court},
   {th:'<th class="num">Ödənilməmiş<br>taksit (maks.)</th>', xl:'Ödənilməmiş taksit (maks.)', type:'money', width:14, td:r=>`<td class="num">${r.maxLate?String(r.maxLate).replace('.',','):''}</td>`, val:r=>r.maxLate||null},
   {th:'<th class="num">Qrafik<br>borcu</th>', xl:'Qrafik borcu (gecikməli müqavilələr)', type:'money', width:16, td:r=>`<td class="num">${r.sched?fmtMoney(r.sched):''}</td>`, val:r=>r.sched},
@@ -2384,14 +2386,14 @@ function refreshRn(){
   if(!rnR.applied && !rnR.loading){ sumEl.innerHTML=''; box.innerHTML=`<div class="card"><table><tbody>${reportPromptRow(1)}</tbody></table></div>`; return; }
   if(rnR.loading || !rnR.loaded){ sumEl.innerHTML=''; box.innerHTML=`<div class="card muted" style="padding:40px;text-align:center;">Hesablanır…</div>`; return; }
   const ce=can('customers',2);
-  sumEl.innerHTML=`Müştəri: <strong>${rows.length}</strong> &nbsp;·&nbsp; Məhkəmə/İcra müqaviləsi: <strong>${rows.reduce((a,r)=>a+r.court,0)}</strong> &nbsp;·&nbsp; Gecikməli müqavilə: <strong>${rows.reduce((a,r)=>a+r.late,0)}</strong>`;
+  sumEl.innerHTML=`Müştəri: <strong>${rows.length}</strong> &nbsp;·&nbsp; Qalıq borc: <strong>${fmtMoney(rows.reduce((a,r)=>a+r.qaliq,0))}</strong> &nbsp;·&nbsp; Məhkəmə/İcra müqaviləsi: <strong>${rows.reduce((a,r)=>a+r.court,0)}</strong> &nbsp;·&nbsp; Gecikməli müqavilə: <strong>${rows.reduce((a,r)=>a+r.late,0)}</strong>`;
   const {pageRows,totalPages,total}=paginateArr(rows,'report-risky-nofin');
   box.innerHTML=`<div class="card"><div class="table-scroll rep-frame"><table class="table-compact" id="rn-table">
     <thead><tr>${RN_COLUMNS.map(c=>c.th).join('')}${ce?'<th></th>':''}</tr></thead><tbody>${pageRows.length
       ? pageRows.map(r=>`<tr>${RN_COLUMNS.map(c=>c.td(r)).join('')}${ce?`<td><button type="button" class="ct-btn" data-action="rn-cust" data-id="${esc(r.id)}" title="Müştəri kartında FİN-i doldurun">FİN yaz</button></td>`:''}</tr>`).join('')
       : `<tr><td colspan="${RN_COLUMNS.length+(ce?1:0)}" class="empty" style="padding:40px;">FİN-siz riskli müştəri yoxdur</td></tr>`}</tbody></table></div>
     <div id="pagination-report-risky-nofin" style="padding:0 14px 14px;">${paginationHtml('report-risky-nofin',totalPages,total)}</div></div>
-    <div class="muted" style="font-size:12px;margin:8px 2px;line-height:1.5;">Qayda mobil satış qadağası ilə eynidir: müqavilənin statusu hazırda Məhkəmə/İcra-dır və ya açıq müqavilədə 4-dən çox taksit ödənilməyib (qrafik borcu ÷ aylıq taksit, bu günə görə). FİN doldurulandan sonra bu müştəriyə mobil satış bloklanacaq.</div>`;
+    <div class="muted" style="font-size:12px;margin:8px 2px;line-height:1.5;">Qayda mobil satış qadağası ilə eynidir: müqavilənin statusu hazırda Məhkəmə/İcra-dır və ya açıq müqavilədə 4-dən çox taksit ödənilməyib (qrafik borcu ÷ aylıq taksit, bu günə görə). FİN doldurulandan sonra bu müştəriyə mobil satış bloklanacaq. Müqavilələr — müştərinin bütün açıq (Bağlı olmayan) müqavilələri, ⛔ — qaydaya düşən; «Qalıq borc» — onların qalıqlarının cəmi (əhatənizdəki müqavilələr).</div>`;
 }
 // Müştəri formasını hesabatın üstündə açır (QAYDALAR 52 pəncərə qaydası); saxlayandan sonra hesabat yenilənir
 async function rnEditCustomer(id){
@@ -5059,6 +5061,7 @@ async function openFieldSale(id){
       :`<div class="notice" style="margin:8px 0;">Bu FİN bazada yoxdur — təsdiqdə <strong>yarımçıq müştəri</strong> (FİN + nömrə) yaradılacaq.</div>`;
     // Mobil satış qaydaları (QAYDALAR 58): satıcıya göstərilməyən səbəb — ofis yoxlayır (satış yazılandan sonra yaranıbsa)
     if(L.found && (L.blockReasons||[]).length) warn+=`<div class="banner" style="margin:8px 0;" id="fs-block">⛔ Bu müştəriyə hazırda mobil satış qadağandır: ${L.blockReasons.map(esc).join('; ')}</div>`;
+    if(L.found && L.debt) warn+=`<div class="notice" style="margin:8px 0;" id="fs-debt">Bu FİN üzrə ümumi qalıq borc: <strong>${fmtMoney(L.debt.sum)}</strong> (${L.debt.contracts} açıq müqavilə).</div>`;
     if(L.found && L.overdue>0.009) warn+=`<div class="banner" style="margin:8px 0;">Müştərinin gecikmiş borcu: <strong>${fmtMoney(L.overdue)}</strong> (${L.overdueContracts} müqavilə).</div>`;
     if(L.found && L.phoneDiff) warn+=`<div class="banner" style="margin:8px 0;background:#FFF1D0;color:#8A5A00;">Daxil edilən nömrə bazadakından (${esc(L.phoneMasked)}) fərqlidir — təsdiqdə yeni nömrə «Əlaqə nömrəsi 1», köhnəsi «Əlaqə nömrəsi 2» olacaq.</div>`;
   }
@@ -5137,6 +5140,7 @@ async function fsSimilarSearch(){
       <div><strong>${esc(x.name||'—')}</strong> ${x.by.map(b=>`<span class="tag tag-amber">${b==='ad'?'ad üst-üstə düşür':'nömrə üst-üstə düşür'}</span>`).join(' ')}
         ${x.fin?`<span class="tag">FİN ${esc(x.fin)}</span>`:'<span class="tag tag-red">FİN yoxdur</span>'}</div>
       <div class="muted">${esc(x.phones.join(', ')||'nömrə yoxdur')}${x.contracts.length?' · müqavilə: '+esc(x.contracts.join(', ')):''}</div>
+      <div>Ümumi qalıq borc: <strong>${fmtMoney(x.debt||0)}</strong></div>
       ${x.blocked?`<div style="color:var(--red);margin-top:2px;">⛔ ${x.blockReasons.map(esc).join('; ')}</div>`:''}
       ${x.fin && x.fin!==cur.row.fin?'<div class="muted">FİN fərqlidir — başqa şəxsdir, bağlamaq olmaz.</div>':''}
       ${w && x.canLink?`<button type="button" class="btn btn-ghost" style="margin-top:4px;padding:3px 10px;font-size:12px;" data-action="fs-link" data-id="${esc(x.id)}" data-name="${esc(x.name)}">Bu müştəriyə bağla</button>`:''}
@@ -5690,7 +5694,7 @@ const REPORT_EXPORTS={
     columns:()=>RN_COLUMNS,
     rows:()=>rnResultRows(),
     filters:()=>rnFilterDescription(),
-    totals:(rows)=>[['Müştəri',rows.length],['Məhkəmə/İcra müqaviləsi',rows.reduce((a,r)=>a+r.court,0)],['Gecikməli müqavilə',rows.reduce((a,r)=>a+r.late,0)],['Qrafik borcu (gecikməli)',rows.reduce((a,r)=>a+r.sched,0)]],
+    totals:(rows)=>[['Müştəri',rows.length],['Qalıq borc (cəmi)',rows.reduce((a,r)=>a+r.qaliq,0)],['Məhkəmə/İcra müqaviləsi',rows.reduce((a,r)=>a+r.court,0)],['Gecikməli müqavilə',rows.reduce((a,r)=>a+r.late,0)],['Qrafik borcu (gecikməli)',rows.reduce((a,r)=>a+r.sched,0)]],
   },
   'collector-plan':{
     title:'Təhsilatçılar üzrə plan', file:'Tehsilatcilar_uzre_plan',

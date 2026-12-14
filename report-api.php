@@ -711,7 +711,8 @@ if ($report === 'discounts') {
 /* ---------- FİN-siz riskli müştərilər (QAYDALAR 59) ----------
    FİN-i boş olan müştərilər, əgər (əhatədəki) müqavilələrindən birinin statusu HAZIRDA Məhkəmə/İcra-dırsa və ya açıq müqavilədə
    4-dən çox taksit ödənilməyibsə (mobil satış qadağası ilə EYNİ qayda — fs_contract_risk). Məqsəd: FİN-i kartda doldurmaq ki,
-   mobil satışda qadağa işləsin. Sətir = müştəri. Filtr: tehsilatci (riskli müqavilənin hazırkı təhsilatçısı; uuid | __none__), nov (court | late). */
+   mobil satışda qadağa işləsin. Sətir = müştəri; müqavilələr — müştərinin BÜTÜN açıq (əhatədəki) müqavilələri qalığı ilə (riskli olanlar işarəli),
+   «Qalıq borc» — onların cəmi. Filtr: tehsilatci (riskli müqavilənin hazırkı təhsilatçısı; uuid | __none__), nov (court | late). */
 if ($report === 'risky-nofin') {
     $g = function ($k) { return trim((string) ($_GET[$k] ?? '')); };
     $teh = $g('tehsilatci');
@@ -734,25 +735,38 @@ if ($report === 'risky-nofin') {
     $ps->execute($params);
     $sums = [];
     foreach ($ps->fetchAll() as $x) $sums[(string) $x['contractId']] = [(float) $x['paid'], (float) $x['ret']];
-    $by = [];
+    // 1) hər müqavilənin riski və qalığı; 2) riskli müqaviləsi (filtrə uyğun) olan müştərilər; 3) onların BÜTÜN açıq müqavilələri + ümumi qalıq
+    $bid = (string) ($sids['bagli'] ?? '');
+    $info = []; $hit = [];
     foreach ($contracts as $c) {
         [$paid, $ret] = $sums[(string) $c['id']] ?? [0.0, 0.0];
         $k = fs_contract_risk($c, $paid, $ret, $sids, $today);
-        if (!$k['court'] && $k['late'] === null) continue;
+        $risky = $k['court'] || $k['late'] !== null;
+        $col = (string) ($c['currentCollectorId'] ?? '');
+        $info[] = [$c, $k, $risky, round(max(0, (float) $c['meblag'] - $ret - (float) $c['ilkinOdenis'] - $paid), 2), $col];
+        if (!$risky) continue;
         if ($nov === 'court' && !$k['court']) continue;
         if ($nov === 'late' && $k['late'] === null) continue;
-        $col = (string) ($c['currentCollectorId'] ?? '');
         if ($teh !== '' && ($teh === '__none__' ? $col !== '' : $col !== $teh)) continue;
+        $hit[(string) $c['customerId']] = true;
+    }
+    $by = [];
+    foreach ($info as [$c, $k, $risky, $qaliq, $col]) {
         $cid = (string) $c['customerId'];
+        if (!isset($hit[$cid])) continue;
+        if (!$risky && $bid !== '' && (string) ($c['statusId'] ?? '') === $bid) continue;   // Bağlı (riskli olmayan) — göstərilmir
         if (!isset($by[$cid])) $by[$cid] = ['id' => $cid, 'name' => audit_full_name($c), 'tel' => array_values(array_filter([(string) $c['elaqeNomre1'], (string) $c['elaqeNomre2']], 'strlen')),
-            'items' => [], 'court' => 0, 'late' => 0, 'maxLate' => 0, 'sched' => 0.0, 'cols' => []];
+            'items' => [], 'court' => 0, 'late' => 0, 'maxLate' => 0, 'sched' => 0.0, 'qaliq' => 0.0, 'open' => 0, 'cols' => []];
         $b = &$by[$cid];
         $b['items'][] = ['cid' => (string) $c['id'], 'no' => (string) $c['nomre'], 'tarix' => (string) $c['tarix'], 'st' => (string) ($c['statusId'] ?? ''),
-            'court' => $k['court'], 'late' => $k['late'], 'sched' => $k['sched'], 'col' => $col];
-        if ($k['court']) $b['court']++; else { $b['late']++; $b['maxLate'] = max($b['maxLate'], $k['late']); $b['sched'] = round($b['sched'] + $k['sched'], 2); }
-        if ($col !== '' && !in_array($col, $b['cols'], true)) $b['cols'][] = $col;
+            'court' => $k['court'], 'late' => $k['late'], 'sched' => $k['sched'], 'qaliq' => $qaliq, 'risky' => $risky, 'col' => $col];
+        $b['open']++; $b['qaliq'] = round($b['qaliq'] + $qaliq, 2);
+        if ($k['court']) $b['court']++;
+        elseif ($k['late'] !== null) { $b['late']++; $b['maxLate'] = max($b['maxLate'], $k['late']); $b['sched'] = round($b['sched'] + $k['sched'], 2); }
+        if ($risky && $col !== '' && !in_array($col, $b['cols'], true)) $b['cols'][] = $col;
         unset($b);
     }
+    foreach ($by as &$b) { usort($b['items'], function ($x, $y) { return ($y['risky'] <=> $x['risky']) ?: strcmp($y['tarix'], $x['tarix']); }); } unset($b);
     $rows = array_values($by);
     usort($rows, function ($a, $b) { return ($b['court'] <=> $a['court']) ?: ($b['maxLate'] <=> $a['maxLate']) ?: strcmp($a['name'], $b['name']); });
     header('Server-Timing: total;dur=' . round((microtime(true) - $t0) * 1000, 1));

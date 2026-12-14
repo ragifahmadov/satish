@@ -384,5 +384,7 @@ Bu fayl brauzerdən açılmır (`.htaccess`). Yeni ekran/hesabat/skript əlavə 
      hüquqsuz 403 + ACCESS_DENIED. Səbəb `field_sales.blockOverride`-da, logda `FIELD_SALE_APPROVE` (dəyişikliklərdə «Qadağa istisnası») + `FIELD_SALE_OVERRIDE`.
      Brauzerdə: hüquq yoxdursa «Təsdiq et» gizlidir (yalnız rahatlıq — nəzarət serverdədir).
    • Hesabat **«FİN-siz riskli müştərilər»** (ekran açarı `report-risky-nofin`, öz hüququ): FİN-i boş, əhatədəki müqaviləsi qaydaya düşən müştərilər
-     (sətir = müştəri; filtr: təhsilatçı, səbəb). «Axtar» qaydası, Excel export + log. «FİN yaz» — müştəri forması hesabatın üstündə (52),
+     (sətir = müştəri; filtr: təhsilatçı, səbəb). Müqavilələr sütunu — müştərinin BÜTÜN açıq (Bağlı olmayan, əhatədəki) müqavilələri qalığı ilə,
+     qaydaya düşənlər ⛔ ilə; «Qalıq borc (cəmi)» — onların qalıqlarının cəmi (qalıq = satış − qaytarma − ilkin − ödənişlər/endirim, ≥ 0).
+     Ofis kartında: FİN üzrə bütün müştərilərin ümumi qalıq borcu (`fs_fin_debt`) və hər oxşar müştərinin ümumi qalıq borcu (`fs_customer_debt`). «Axtar» qaydası, Excel export + log. «FİN yaz» — müştəri forması hesabatın üstündə (52),
      saxlayandan sonra hesabat yenilənir. Qeyd: telefonla oxşar, amma bağlanmamış müştərinin qadağası təsdiqi BLOKLAMIR (yalnız kartda göstərilir) — bağlamaq ofisin qərarıdır.

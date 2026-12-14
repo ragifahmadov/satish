@@ -205,6 +205,29 @@ function fs_block_for_customers($pdo, array $cids) {
     $out['blocked'] = (bool) $out['reasons'];
     return $out;
 }
+// Müştəri(lər)in açıq (Bağlı olmayan) müqavilələri üzrə ümumi qalıq borc: [cəm, açıq müqavilə sayı] (QAYDALAR 59)
+// Qalıq = satış − geri qaytarma − ilkin − ödənişlər (endirim daxil), mənfi olmur. Yarımçıq (müddətsiz) müqavilə də borcdur — daxildir.
+function fs_customer_debt($pdo, array $cids) {
+    $cids = array_values(array_unique(array_filter(array_map('strval', $cids), 'strlen')));
+    if (!$cids) return [0.0, 0];
+    $bid = (string) (contract_status_ids($pdo)['bagli'] ?? '');
+    $in = implode(',', array_fill(0, count($cids), '?'));
+    $st = $pdo->prepare("SELECT id, meblag, ilkinOdenis FROM contracts WHERE customerId IN ($in)" . ($bid !== '' ? " AND (statusId IS NULL OR statusId <> ?)" : ''));
+    $st->execute($bid !== '' ? array_merge($cids, [$bid]) : $cids);
+    $sum = 0.0; $n = 0;
+    foreach ($st->fetchAll() as $c) {
+        [$paid, $ret] = contract_status_sums($pdo, $c['id']);
+        $sum += max(0, (float) $c['meblag'] - $ret - (float) $c['ilkinOdenis'] - $paid); $n++;
+    }
+    return [round($sum, 2), $n];
+}
+// FİN üzrə bazadakı BÜTÜN müştərilərin ümumi qalıq borcu: ['sum' => , 'contracts' => ] (ofis kartı)
+function fs_fin_debt($pdo, $fin) {
+    $ids = $pdo->prepare("SELECT id FROM customers WHERE UPPER(REPLACE(finKod, ' ', '')) = ?");
+    $ids->execute([$fin]);
+    [$s, $n] = fs_customer_debt($pdo, array_column($ids->fetchAll(), 'id'));
+    return ['sum' => $s, 'contracts' => $n];
+}
 // FİN-ə görə bazadakı BÜTÜN müştərilər üzrə qadağa
 function fs_sale_block($pdo, $fin) {
     $ids = $pdo->prepare("SELECT id FROM customers WHERE UPPER(REPLACE(finKod, ' ', '')) = ?");
@@ -234,7 +257,7 @@ function fs_lookup($pdo, $fin, $phone, $office = false) {
     $cur = trim((string) ($cu['elaqeNomre1'] ?? ''));
     return ['found' => true, 'name' => audit_full_name($cu), 'overdue' => $od, 'overdueContracts' => $odn,
         'phoneDiff' => $np !== '' && $cur !== '' && $p1 !== $np, 'phoneMasked' => $cur !== '' ? fs_mask_phone($cur) : '', 'many' => (int) $cu['_count'] > 1]
-        + ($office ? ['blockReasons' => $blk['reasons']] : []);
+        + ($office ? ['blockReasons' => $blk['reasons'], 'debt' => fs_fin_debt($pdo, $fin)] : []);
 }
 
 // Şəkil: data URL (image/jpeg | image/png, base64) → [mime, base64, size, w, h] və ya xəta mətni (string)
@@ -446,7 +469,7 @@ function fs_similar($pdo, $ctx, $r, $soyad, $ad, $ata) {
         $blk = fs_block_for_customers($pdo, [$cu['id']]);
         $rows[] = ['id' => $cu['id'], 'name' => audit_full_name($cu), 'fin' => $fin, 'phones' => array_values(array_filter([(string) $cu['elaqeNomre1'], (string) $cu['elaqeNomre2']], 'strlen')),
             'by' => $by, 'contracts' => array_values(array_filter(array_column($cn->fetchAll(), 'nomre'), 'strlen')),
-            'blocked' => $blk['blocked'], 'blockReasons' => $blk['reasons'],
+            'blocked' => $blk['blocked'], 'blockReasons' => $blk['reasons'], 'debt' => fs_customer_debt($pdo, [$cu['id']])[0],
             'canLink' => $fin === '' && $r['status'] === 'new' && (string) ($r['customerId'] ?? '') === ''];
     }
     return ['rows' => $rows, 'hidden' => $hidden, 'byName' => $soyad !== '' && $ad !== ''];

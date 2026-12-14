@@ -212,8 +212,10 @@ function dash_summary($pdo, $ctx, $from, $to) {
             COALESCE(SUM(CASE WHEN $fs AND c.tarix >= :f3 AND c.tarix < :t3 THEN COALESCE(c.meblag, 0) ELSE 0 END), 0) AS newSum
         FROM contracts c LEFT JOIN ($sums) ps ON ps.contractId = c.id
         WHERE $cSql");
+    $tq = microtime(true);
     $st->execute(array_merge($cP, [':f1' => $from, ':t1' => $to, ':f2' => $from, ':t2' => $to, ':f3' => $from, ':t3' => $to]));
     $a = $st->fetch();
+    $GLOBALS['DASH_TIMING']['q_contracts'] = (microtime(true) - $tq) * 1000;
 
     // Ödəniş aqreqatları — api.php agg=month / agg=ret ilə eyni süzgəc (admin üçün müqaviləyə JOIN yoxdur)
     [$pSql, $pP] = authz_contract_scope($ctx, 'c', 'dp');
@@ -232,8 +234,11 @@ function dash_summary($pdo, $ctx, $from, $to) {
         FROM payments p WHERE 1=1 $pf");
     $qp = $pP;
     for ($i = 1; $i <= 5; $i++) { $qp[':m' . $i] = $from; $qp[':n' . $i] = $to; }
+    $tq = microtime(true);
     $q->execute($qp);
     $b = $q->fetch();
+    $GLOBALS['DASH_TIMING']['q_payments'] = (microtime(true) - $tq) * 1000;
+    $tq = microtime(true);
 
     // Son müqavilələr: açıq, müqavilə tarixinə görə ən yeni 6 (bərabər tarixdə — əvvəl yaradılan, brauzerdəki sabit sıralama kimi)
     [$rSql, $rP] = authz_contract_scope($ctx, 'c', 'dr');
@@ -263,6 +268,7 @@ function dash_summary($pdo, $ctx, $from, $to) {
         }
     }
 
+    $GLOBALS['DASH_TIMING']['q_recent'] = (microtime(true) - $tq) * 1000;
     return ['kpi' => ['active' => (int) $a['active'], 'sales' => round((float) $a['sales'], 2), 'collected' => round((float) $a['coll'], 2),
             'debt' => round((float) $a['debt'], 2), 'month' => round((float) $b['month'], 2), 'closed' => (int) $a['closedN'],
             'newCount' => (int) $a['newN'], 'newSum' => round((float) $a['newSum'], 2)],

@@ -23,9 +23,20 @@ set_exception_handler(function ($e) {
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/functions.php';
 require_once __DIR__ . '/auth.php';
+// Vaxt ölçüsü (Server-Timing, F12 → Network → Timing): boot = PHP faylları, db = MySQL qoşulması, auth = giriş/hüquq yoxlaması
+$tm = ['boot' => (microtime(true) - $t0) * 1000];
+$t1 = microtime(true); get_pdo(); $tm['db'] = (microtime(true) - $t1) * 1000;
+$t1 = microtime(true);
 require_login(true);
 $ctx = current_user();
 $pdo = get_pdo();
+$tm['auth'] = (microtime(true) - $t1) * 1000;
+function report_timing_header($t0, $tm) {
+    $p = [];
+    foreach ($tm as $k => $v) { $p[] = $k . ';dur=' . round($v, 1); }
+    $p[] = 'total;dur=' . round((microtime(true) - $t0) * 1000, 1);
+    header('Server-Timing: ' . implode(', ', $p));
+}
 
 // hesabat açarı => ona baxış üçün lazım olan ekran açarı (permissions.php → perm_screens)
 $REPORT_SCREENS = [
@@ -91,8 +102,9 @@ if ($report === 'dashboard') {
         if ($per['status'] === 'bagli') { $snapshot = period_snapshot_summary($pdo, $ctx, $per); }
     }
 
+    $GLOBALS['DASH_TIMING'] = [];
     $d = dash_summary($pdo, $ctx, $from, $to);
-    header('Server-Timing: total;dur=' . round((microtime(true) - $t0) * 1000, 1));
+    report_timing_header($t0, $tm + $GLOBALS['DASH_TIMING']);
     echo json_encode(array_merge(['from' => $from, 'to' => $to], $d, ['snapshot' => $snapshot]), JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
     exit;
 }

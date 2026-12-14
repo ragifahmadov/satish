@@ -45,6 +45,7 @@ function perm_screens() {
         'report-discounts' => 'Hesabat: Endirimlər',
         'report-collector-plan' => 'Hesabat: Təhsilatçılar üzrə plan',
         'report-risky-nofin' => 'Hesabat: FİN-siz riskli müştərilər',
+        'report-period-summary' => 'Hesabat: Ayın yekunu',
         'sales-import' => 'Aylıq satış idxalı',
         'periods' => 'Hesabat ayları (ayın bağlanması)',
         'sms-templates' => 'SMS şablonları',
@@ -123,6 +124,7 @@ function perm_screen_needs() {
         'report-collector-plan' => ['collectors' => 'ref'],
         // FİN-siz riskli müştərilər: sətirlər report-api.php-dən (əhatə serverdə); burada yalnız təhsilatçı adları (QAYDALAR 59)
         'report-risky-nofin' => ['collectors' => 'ref', 'lookup_types' => 'ref', 'lookup_values' => 'ref'],
+        'report-period-summary' => [],   // hamısı report-api.php?report=period-summary-dən (adlar serverdən, əhatə serverdə) — QAYDALAR 61
         // Aylıq satış idxalı: ayrıca səhifə (sales-import.php + sales-import-api.php) öz API-si ilə işləyir — ümumi siyahılara ehtiyac yoxdur.
         // Baxış = faylı yoxlamaq; Dəyişiklik = idxal etmək (api.php-dən keçmir: yazma və log sales-import-api.php-dədir)
         'sales-import' => [],

@@ -364,7 +364,7 @@ const SCREENS=[
     {id:'reassign-curator',label:'Kurator dəyişikliyi',icon:'reassign'}]},
   {group:'reports',id:'reports',label:'Hesabatlar',icon:'reports',children:[
     {id:'report-overdue',label:'Gecikmiş müqavilələr'},{id:'report-collections',label:'Təhsilat hesabatı'},{id:'report-contracts',label:'Müqavilə axtarışı'},
-    {id:'report-debtor-sales',label:'Borclu müştərilərə satışlar'},{id:'report-monthly-plan',label:'Cari ay təhsilat planı'},{id:'report-debt-payments',label:'Borc ödənişləri'},{id:'report-calls',label:'Zənglər'},{id:'report-closing',label:'Bağlanan müqavilələr'},{id:'report-discounts',label:'Endirimlər'},{id:'report-sms',label:'SMS-lər'},{id:'report-collector-plan',label:'Təhsilatçılar üzrə plan'},{id:'report-risky-nofin',label:'FİN-siz riskli müştərilər'}]},
+    {id:'report-debtor-sales',label:'Borclu müştərilərə satışlar'},{id:'report-monthly-plan',label:'Cari ay təhsilat planı'},{id:'report-debt-payments',label:'Borc ödənişləri'},{id:'report-calls',label:'Zənglər'},{id:'report-closing',label:'Bağlanan müqavilələr'},{id:'report-discounts',label:'Endirimlər'},{id:'report-sms',label:'SMS-lər'},{id:'report-collector-plan',label:'Təhsilatçılar üzrə plan'},{id:'report-risky-nofin',label:'FİN-siz riskli müştərilər'},{id:'report-period-summary',label:'Ayın yekunu'}]},
   {group:'catalog',label:'Məlumat kitabçası',icon:'sales',children:[
     {id:'salespeople',label:'Satıcılar',icon:'sales'},
     {id:'collectors',label:'Təhsilatçılar',icon:'collector'},
@@ -383,7 +383,7 @@ let me={username:'',role:'user',screens:{},extras:{},scopeMode:'selected'};
 const SCREEN_PERM={reassign:'reassign-collector'};              // brauzer ekran adı → hüquq açarı (fərqli olanlar)
 const ADMIN_ONLY_SCREENS=['audit-log','user-access'];
 const OPEN_SCREENS=['change-password'];   // hər daxil olmuş istifadəçiyə açıq (hüquq tələb olunmur; server: password-api.php yalnız öz hesabı)
-const REPORT_SCREENS=['report-overdue','report-collections','report-contracts','report-debtor-sales','report-monthly-plan','report-debt-payments','report-calls','report-closing','report-discounts','report-sms','report-collector-plan','report-risky-nofin'];   // "Hesabatlar" menyusunun alt ekranları (hər birinin öz hüququ var)
+const REPORT_SCREENS=['report-overdue','report-collections','report-contracts','report-debtor-sales','report-monthly-plan','report-debt-payments','report-calls','report-closing','report-discounts','report-sms','report-collector-plan','report-risky-nofin','report-period-summary'];   // "Hesabatlar" menyusunun alt ekranları (hər birinin öz hüququ var)
 function isAdmin(){ return me.role==='admin'; }
 function permKey(id){ return SCREEN_PERM[id]||id; }
 function can(id, level){ if(isAdmin()) return true; return (me.screens[permKey(id)]||0)>=level; }   // 1 baxış, 2 dəyişiklik, 3 silmə
@@ -605,6 +605,7 @@ const SCREEN_DEPS={
   curators:['curators'],
   'report-collector-plan':['collectors'],
   'report-risky-nofin':['collectors','lookup_types','lookup_values'],
+  'report-period-summary':['periods'],   // hamısı report-api.php?report=period-summary-dən (QAYDALAR 61)
   lookups:['lookup_types','lookup_values'],
   'company-debts':['company_debts','company_debt_ops'],
   customers:['customers'],
@@ -616,18 +617,18 @@ const SCREEN_DEPS={
   reports:[],
   'change-password':[],
   'report-overdue':['salespeople','collectors','curators','lookup_types','lookup_values'],   // filtr siyahıları; müqavilə/ödəniş məlumatı «Axtar»-da yüklənir (OVERDUE_DATA)
-  'report-collections':['collectors','salespeople','lookup_types','lookup_values'],   // sətirlər report-api.php-dən (server əhatəni tətbiq edir)
+  'report-collections':['collectors','salespeople','lookup_types','lookup_values','periods'],   // sətirlər report-api.php-dən (server əhatəni tətbiq edir)
   'report-contracts':['salespeople','collectors','curators','lookup_types','lookup_values'],   // filtr siyahıları; sətirlər report-api.php-dən
-  'report-debtor-sales':['salespeople','collectors','lookup_types','lookup_values'],   // filtr siyahıları; sətirlər report-api.php-dən
+  'report-debtor-sales':['salespeople','collectors','lookup_types','lookup_values','periods'],   // filtr siyahıları; sətirlər report-api.php-dən
   'report-monthly-plan':['periods','collectors','lookup_types','lookup_values'],
-  'report-debt-payments':['company_debts'],
-  calls:['collectors','curators','lookup_types','lookup_values'],   // siyahılar və kart calls-api.php-dən (əhatə serverdə)
-  'report-calls':['lookup_types','lookup_values'],
-  'report-discounts':['collectors','lookup_types','lookup_values'],
+  'report-debt-payments':['company_debts','periods'],
+  calls:['collectors','curators','lookup_types','lookup_values','periods'],   // siyahılar və kart calls-api.php-dən (əhatə serverdə)
+  'report-calls':['lookup_types','lookup_values','periods'],
+  'report-discounts':['collectors','lookup_types','lookup_values','periods'],
   'sms-templates':[],
   'sms-bans':['customers','collectors'],
-  'report-sms':['collectors'],   // təhsilatçı filtri (adlar sətirdə serverdən gəlir)
-  'field-sales-review':['salespeople'],
+  'report-sms':['collectors','periods'],   // təhsilatçı filtri (adlar sətirdə serverdən gəlir)
+  'field-sales-review':['salespeople','periods'],
   'sms-bulk':['collectors','salespeople','curators','lookup_types','lookup_values'],   // təhsilatçı filtri, status; sətirlər report-api.php-dən
   'report-closing':['salespeople','collectors','lookup_types','lookup_values'],   // filtr siyahıları; sətirlər report-api.php-dən   // borc yerləri (filtr); sətirlər report-api.php-dən   // təhsilatçı siyahısı; sətirlər report-api.php-dən
   'audit-log':[],
@@ -701,6 +702,7 @@ async function renderScreen(){
     case 'curators': return renderSimpleList('curators');
     case 'report-collector-plan': return renderReportCollectorPlan();
     case 'report-risky-nofin': return renderReportRiskyNofin();
+    case 'report-period-summary': return renderReportPeriodSummary();
     case 'lookups': return renderLookups();
     case 'company-debts': return renderCompanyDebts();
     case 'customers': return renderCustomers();
@@ -2540,6 +2542,10 @@ function renderReports(){
         <div style="font-weight:600;font-size:15px;margin-bottom:6px;">FİN-siz riskli müştərilər</div>
         <div class="muted" style="font-size:13px;line-height:1.5;">FİN-i boş olan, məhkəmə/icra statusunda və ya 4-dən çox taksiti ödənilməmiş müqaviləsi olan müştərilər — FİN-i kartda doldurmaq üçün</div>
       </div>`:''}
+      ${can('report-period-summary',1)?`<div class="card" data-action="nav" data-screen="report-period-summary" style="padding:18px 20px;cursor:pointer;">
+        <div style="font-weight:600;font-size:15px;margin-bottom:6px;">Ayın yekunu</div>
+        <div class="muted" style="font-size:13px;line-height:1.5;">Hesabat ayının ümumi rəqəmləri, təhsilatçılar və satıcılar üzrə bölgü, 12 aya qədər ayların müqayisəsi</div>
+      </div>`:''}
       ${can('report-discounts',1)?`<div class="card" data-action="nav" data-screen="report-discounts" style="padding:18px 20px;cursor:pointer;">
         <div style="font-weight:600;font-size:15px;margin-bottom:6px;">Endirimlər</div>
         <div class="muted" style="font-size:13px;line-height:1.5;">Seçilmiş dövrdə edilmiş endirimlər və silinmiş borclar — səbəbi və edən əməkdaşla</div>
@@ -3077,7 +3083,7 @@ async function renderReportCollections(){
     </div>
     <div class="card" style="padding:16px 18px;margin-bottom:14px;">
       <div class="filters">
-        <div class="field"><label>Tarixdən</label><input type="date" data-cfilter="from" value="${esc(f.from)}"></div>
+        ${periodFillHtml('cfilter','from','to')}<div class="field"><label>Tarixdən</label><input type="date" data-cfilter="from" value="${esc(f.from)}"></div>
         <div class="field"><label>Tarixədək</label><input type="date" data-cfilter="to" value="${esc(f.to)}"></div>
         <div class="field" style="min-width:260px;"><label>Təhsilatçı (bir və ya bir neçə)</label>${collMselHtml(f.collector)}</div>
       </div>
@@ -3554,7 +3560,7 @@ function renderReportDebtorSales(){
     </div>
     <div class="card" style="padding:16px 18px;margin-bottom:14px;">
       <div class="filters">
-        ${inp('tarixDan','Satış tarixi (dan)','date')}${inp('tarixDek','Satış tarixi (dək)','date')}
+        ${periodFillHtml('dsfilter','tarixDan','tarixDek')}${inp('tarixDan','Satış tarixi (dan)','date')}${inp('tarixDek','Satış tarixi (dək)','date')}
         ${sel('satici','Satıcı',state.salespeople,false)}${sel('tehsilatci','Təhsilatçı',state.collectors,true)}
         ${inp('minBorc','Minimum əvvəlki borc (₼)','number')}${inp('musteri','Müştəri (SAA)','text')}
         ${inp('ayMin','Satışdan əvvəl ödənişsiz ay (min)','number','məs. 2')}
@@ -3982,7 +3988,7 @@ async function renderCalls(){
   } else if(clTab==='history'){
     const f=clHF;
     filters=`<div class="card" style="padding:16px 18px;margin-bottom:14px;"><div class="filters">
-      <div class="field"><label>Tarixdən</label><input type="date" data-clhfilter="from" value="${esc(f.from)}"></div>
+      ${periodFillHtml('clhfilter','from','to')}<div class="field"><label>Tarixdən</label><input type="date" data-clhfilter="from" value="${esc(f.from)}"></div>
       <div class="field"><label>Tarixədək</label><input type="date" data-clhfilter="to" value="${esc(f.to)}"></div>
       <div class="field"><label>Əməkdaş</label><select data-clhfilter="user">${o('','Hamısı',f.user)}${clUsers.map(u=>o(u.id,u.name,f.user)).join('')}</select></div>
       <div class="field"><label>Əlaqə nəticəsi</label><select data-clhfilter="elaqe">${o('','Hamısı',f.elaqe)}${clTypeValues('call-contact',false).map(v=>o(v.id,v.ad,f.elaqe)).join('')}</select></div>
@@ -4245,7 +4251,7 @@ async function renderReportCalls(){
     </div>
     <div class="card" style="padding:16px 18px;margin-bottom:14px;">
       <div class="filters">
-        <div class="field"><label>Tarixdən</label><input type="date" data-rcfilter="from" value="${esc(f.from)}"></div>
+        ${periodFillHtml('rcfilter','from','to')}<div class="field"><label>Tarixdən</label><input type="date" data-rcfilter="from" value="${esc(f.from)}"></div>
         <div class="field"><label>Tarixədək</label><input type="date" data-rcfilter="to" value="${esc(f.to)}"></div>
         <div class="field"><label>Əməkdaş</label><select data-rcfilter="user">${o('','Hamısı',f.user)}${rcR.users.map(u=>o(u.id,u.name,f.user)).join('')}</select></div>
       </div>
@@ -4505,7 +4511,7 @@ function renderReportDebtPayments(){
     </div>
     <div class="card" style="padding:16px 18px;margin-bottom:14px;">
       <div class="filters">
-        <div class="field"><label>Tarixdən</label><input type="date" data-dpfilter="from" value="${esc(f.from)}"></div>
+        ${periodFillHtml('dpfilter','from','to')}<div class="field"><label>Tarixdən</label><input type="date" data-dpfilter="from" value="${esc(f.from)}"></div>
         <div class="field"><label>Tarixədək</label><input type="date" data-dpfilter="to" value="${esc(f.to)}"></div>
         <div class="field"><label>Kimə / hara</label><select data-dpfilter="debt">${o('','Hamısı',f.debt)}${debts.map(d=>o(d.id,d.ad,f.debt)).join('')}</select></div>
         <div class="field"><label>Tip</label><select data-dpfilter="tip">${o('','Hamısı',f.tip)}${Object.entries(CD_TYPES).map(([k,l])=>o(k,l,f.tip)).join('')}</select></div>
@@ -4519,6 +4525,198 @@ function renderReportDebtPayments(){
     <div id="dp-body"></div>
   `);
   refreshDp();
+}
+
+/* ---- «Ay» seçimi (QAYDALAR 61): tarix intervalı olan hesabatlarda hesabat ayını seçəndə «dan/dək» xanaları doldurulur.
+   Mövcud tarix xanaları olduğu kimi qalır (əl ilə dəyişmək olar); açıq ayın sonu — bu gün. Filtr dəyəri xanaların öz «change» hadisəsi ilə yenilənir. */
+function periodFillHtml(attr, fromKey, toKey){
+  const list=(periodsData.periods||[]).slice().reverse();
+  if(!list.length) return '';
+  return `<div class="field"><label>Hesabat ayı</label><select data-period-fill="${attr}" data-pf-from="${fromKey}" data-pf-to="${toKey}">
+    <option value="">— ay seçin —</option>${list.map(p=>`<option value="${esc(p.id)}">${esc(p.ad)}${p.status==='acik'?' (cari)':''}</option>`).join('')}</select></div>`;
+}
+function periodFillApply(sel){
+  const p=(periodsData.periods||[]).find(x=>x.id===sel.value); if(!p) return;
+  const attr=sel.dataset.periodFill, end=p.son||periodsData.today||bakuDateIso();
+  const put=(key,iso)=>{ const el=document.querySelector(`[data-${attr}="${key}"]:not([data-dmy-picker])`); if(!el) return; el.value=el.dataset.dmy?fmtDate(iso):iso; el.dispatchEvent(new Event('change',{bubbles:true})); };
+  put(sel.dataset.pfFrom, p.baslama); put(sel.dataset.pfTo, end);
+}
+
+/* ---- Hesabat: Ayın yekunu (QAYDALAR 61) ----
+   Serverdən (report-api.php?report=period-summary): bir ayın ümumi rəqəmləri + təhsilatçılar/satıcılar üzrə + 12 aya qədər müqayisə.
+   Açıq ay — bu günə qədər (canlı); bağlı ay — «anlıq» rəqəmlər ay bağlananda saxlanmış şəkildən. «Axtar» qaydası. */
+let psFilters={pid:'', cmp:[]};
+let psR={tab:'general', applied:null, data:null, loading:false, err:'', req:0};
+function psPeriodsDesc(){ return (periodsData.periods||[]).slice().reverse(); }
+function resetPsFilters(){
+  const list=psPeriodsDesc(), open=list.find(p=>p.status==='acik')||list[0];
+  psFilters={pid:open?open.id:'', cmp:list.slice(0,12).map(p=>p.id)};
+}
+function psCmpSuggest(){ if(psFilters.cmp.length<12 && psFilters.pid) psFilters.cmp=psFilters.cmp.concat([psFilters.pid]); psCmpSync(); }
+function psCmpToggle(id, on){
+  const s=psFilters.cmp.filter(x=>x!==id);
+  if(on){ if(s.length>=12){ psCmpSync('Ən çox 12 ay seçilə bilər.'); return; } s.push(id); }
+  psFilters.cmp=s; psCmpSync(); updateReportDirty('period-summary');
+}
+function psCmpAll(mode){ psFilters.cmp=mode==='none'?[]:psPeriodsDesc().slice(0,12).map(p=>p.id); psCmpSync(); updateReportDirty('period-summary'); }
+function psCmpSync(msg){
+  document.querySelectorAll('[data-ps-cmp]').forEach(el=>{ el.checked=psFilters.cmp.includes(el.dataset.psCmp); });
+  const c=document.getElementById('ps-cmp-count'); if(c) c.innerHTML=`seçilib: <strong>${psFilters.cmp.length}</strong> / 12${msg?` &nbsp;<span style="color:var(--red);">${esc(msg)}</span>`:''}`;
+}
+const PS_GENERAL=[
+  {sec:'Vəziyyət (ayın sonuna / bu günə)'},
+  {k:'active', l:'Aktiv müqavilələr', t:'int'},
+  {k:'sales', l:'Ümumi satış (xalis)', t:'money'},
+  {k:'collectedTotal', l:'Toplanmış məbləğ (ilkin daxil)', t:'money'},
+  {k:'debt', l:'Qalan ümumi borc', t:'money', red:true},
+  {sec:'Dövr ərzində'},
+  {k:'payCount', l:'Ödəniş sayı', t:'int'},
+  {k:'paySum', l:'Toplanan (ödənişlər)', t:'money', green:true},
+  {k:'retCount', l:'Geri qaytarma sayı', t:'int'},
+  {k:'retSum', l:'Geri qaytarma məbləği', t:'money'},
+  {k:'discCount', l:'Endirim sayı', t:'int'},
+  {k:'discSum', l:'Endirim məbləği', t:'money'},
+  {k:'newCount', l:'Yeni müqavilələr', t:'int'},
+  {k:'newSum', l:'Yeni satış (xalis)', t:'money'},
+  {k:'newIlkin', l:'Yeni müqavilələrin ilkin ödənişi', t:'money'},
+  {k:'closed', l:'Bağlanan müqavilələr', t:'int'},
+];
+const psFmt=(t,v)=>t==='int'?String(v||0):fmtMoney(v||0);
+const psName=(n,emptyLabel)=>n||emptyLabel;
+const PS_COL_COLUMNS=[
+  {th:'<th>Təhsilatçı</th>', xl:'Təhsilatçı', type:'text', width:30, td:r=>`<td>${r.id?esc(r.name):'<span class="muted">Təyin olunmayıb</span>'}</td>`, val:r=>psName(r.name,'Təyin olunmayıb')},
+  {th:'<th class="num">Ödəniş<br>sayı</th>', xl:'Ödəniş sayı', type:'int', width:11, td:r=>`<td class="num">${r.payCount}</td>`, val:r=>r.payCount},
+  {th:'<th class="num">Toplanan</th>', xl:'Toplanan', type:'money', width:15, td:r=>`<td class="num">${fmtMoney(r.paySum)}</td>`, val:r=>r.paySum},
+  {th:'<th class="num">Geri<br>qaytarma</th>', xl:'Geri qaytarma', type:'money', width:14, td:r=>`<td class="num">${r.retSum?fmtMoney(r.retSum):'—'}</td>`, val:r=>r.retSum},
+  {th:'<th class="num">Xalis<br>toplanan</th>', xl:'Xalis toplanan', type:'money', width:15, td:r=>`<td class="num"><strong>${fmtMoney(r.paySum-r.retSum)}</strong></td>`, val:r=>r.paySum-r.retSum},
+  {th:'<th class="num">Aktiv<br>müqavilə</th>', xl:'Aktiv müqavilə', type:'int', width:12, td:r=>`<td class="num">${r.active}</td>`, val:r=>r.active},
+  {th:'<th class="num">Satış<br>(xalis)</th>', xl:'Satış (xalis)', type:'money', width:15, td:r=>`<td class="num">${fmtMoney(r.sales)}</td>`, val:r=>r.sales},
+  {th:'<th class="num">Qalan<br>borc</th>', xl:'Qalan borc', type:'money', width:15, td:r=>`<td class="num" style="color:var(--red);">${fmtMoney(r.debt)}</td>`, val:r=>r.debt},
+];
+const PS_SP_COLUMNS=[
+  {th:'<th>Satıcı</th>', xl:'Satıcı', type:'text', width:30, td:r=>`<td>${r.id?esc(r.name):'<span class="muted">Təyin olunmayıb</span>'}</td>`, val:r=>psName(r.name,'Təyin olunmayıb')},
+  {th:'<th class="num">Yeni<br>müqavilə</th>', xl:'Yeni müqavilə', type:'int', width:12, td:r=>`<td class="num">${r.newCount}</td>`, val:r=>r.newCount},
+  {th:'<th class="num">Yeni satış<br>(xalis)</th>', xl:'Yeni satış (xalis)', type:'money', width:16, td:r=>`<td class="num"><strong>${fmtMoney(r.newSum)}</strong></td>`, val:r=>r.newSum},
+  {th:'<th class="num">İlkin<br>ödəniş</th>', xl:'İlkin ödəniş', type:'money', width:14, td:r=>`<td class="num">${fmtMoney(r.newIlkin)}</td>`, val:r=>r.newIlkin},
+  {th:'<th class="num">Aktiv<br>müqavilə</th>', xl:'Aktiv müqavilə', type:'int', width:12, td:r=>`<td class="num">${r.active}</td>`, val:r=>r.active},
+  {th:'<th class="num">Satış<br>(xalis)</th>', xl:'Satış (xalis)', type:'money', width:15, td:r=>`<td class="num">${fmtMoney(r.sales)}</td>`, val:r=>r.sales},
+  {th:'<th class="num">Qalan<br>borc</th>', xl:'Qalan borc', type:'money', width:15, td:r=>`<td class="num" style="color:var(--red);">${fmtMoney(r.debt)}</td>`, val:r=>r.debt},
+];
+function psTotals(rows, keys){ const t={}; keys.forEach(k=>{ t[k]=rows.reduce((a,r)=>a+(Number(r[k])||0),0); }); return t; }
+const PS_COL_KEYS=['payCount','paySum','retSum','active','sales','debt'], PS_SP_KEYS=['newCount','newSum','newIlkin','active','sales','debt'];
+function psMonthLabel(m){ const p=m.period; return `${p.ad} (${fmtDate(p.from)} – ${fmtDate(p.to)}${p.live?', bu günə':''})`; }
+function psResultRows(){ return (psR.applied && psR.data && !psR.loading && !psR.err)?PS_GENERAL.filter(x=>x.k):[]; }
+function psFilterDescription(){
+  const f=psR.applied||psFilters, list=periodsData.periods||[], nm=id=>(list.find(p=>p.id===id)||{}).ad||id;
+  return [{l:'Ay',v:nm(f.pid)},{l:'Müqayisə üçün aylar',v:f.cmp.length?f.cmp.map(nm).join(', '):'—'}];
+}
+function psSheets(){
+  const d=psR.data, g=d.general, gen=PS_GENERAL.filter(x=>x.k);
+  const sheets=[{name:'Ümumi', filter:false, columns:[
+      {xl:'Göstərici', type:'text', width:40, val:m=>m.l},
+      {xl:d.period.ad, type:'money', width:20, val:m=>({v:g[m.k]||0, t:m.t})}], rows:gen}];
+  const cr=d.byCollector||[], ct=psTotals(cr,PS_COL_KEYS);
+  sheets.push({name:'Təhsilatçılar üzrə', columns:PS_COL_COLUMNS, rows:cr,
+    extraRows:[[{v:'Cəmi',s:5},{v:ct.payCount,t:'int'},{v:ct.paySum,t:'money'},{v:ct.retSum,t:'money'},{v:ct.paySum-ct.retSum,t:'money'},{v:ct.active,t:'int'},{v:ct.sales,t:'money'},{v:ct.debt,t:'money'}]]});
+  const sr=d.bySalesperson||[], st=psTotals(sr,PS_SP_KEYS);
+  sheets.push({name:'Satıcılar üzrə', columns:PS_SP_COLUMNS, rows:sr,
+    extraRows:[[{v:'Cəmi',s:5},{v:st.newCount,t:'int'},{v:st.newSum,t:'money'},{v:st.newIlkin,t:'money'},{v:st.active,t:'int'},{v:st.sales,t:'money'},{v:st.debt,t:'money'}]]});
+  if((d.compare||[]).length){
+    sheets.push({name:'Ayların müqayisəsi', filter:false, columns:[{xl:'Göstərici', type:'text', width:40, val:m=>m.l}]
+      .concat(d.compare.map(m=>({xl:m.period.ad+(m.period.live?' (bu günə)':''), type:'money', width:18, val:x=>({v:m.general[x.k]||0, t:x.t})}))), rows:gen});
+  }
+  return sheets;
+}
+async function searchPeriodSummary(){
+  const f=psFilters;
+  if(!f.pid){ psR.err='Ayı seçin.'; psR.applied=null; refreshPs(); return; }
+  if(f.cmp.length>12){ psR.err='Müqayisə üçün ən çox 12 ay seçilə bilər.'; psR.applied=null; refreshPs(); return; }
+  psR.applied=JSON.parse(JSON.stringify(f));
+  const my=++psR.req; psR.loading=true; psR.err=''; refreshPs();
+  try{
+    const r=await fetch('report-api.php?report=period-summary&pid='+encodeURIComponent(f.pid)+(f.cmp.length?'&cmp='+encodeURIComponent(f.cmp.join(',')):''));
+    if(!r.ok) throw new Error(await readErr(r,'Server cavabı: '+r.status));
+    const j=await r.json();
+    if(my!==psR.req) return;
+    psR.data=j;
+  }catch(err){ if(my!==psR.req) return; psR.data=null; psR.err='Məlumat yüklənmədi: '+err.message; psR.applied=null; }
+  finally{ if(my===psR.req) psR.loading=false; }
+  if(currentScreen==='report-period-summary') refreshPs();
+}
+function refreshPs(){
+  const box=document.getElementById('ps-body'); if(!box) return;
+  const eb=document.getElementById('export-btn'), sumEl=document.getElementById('ps-summary');
+  const ok=!!psResultRows().length;
+  if(eb){ eb.disabled=!ok; }
+  document.querySelectorAll('[data-action="ps-tab"]').forEach(b=>b.classList.toggle('active', b.dataset.tab===psR.tab));
+  if(psR.err){ sumEl.innerHTML=''; box.innerHTML=`<div class="banner">${esc(psR.err)}</div>`; return; }
+  if(!psR.applied){ sumEl.innerHTML=''; box.innerHTML=`<div class="card muted" style="padding:40px;text-align:center;">${REPORT_PROMPT}</div>`; return; }
+  if(psR.loading || !psR.data){ sumEl.innerHTML=''; box.innerHTML=`<div class="card muted" style="padding:40px;text-align:center;">Yüklənir…</div>`; return; }
+  const d=psR.data, p=d.period, g=d.general;
+  sumEl.innerHTML=`<strong>${esc(p.ad)}</strong> · ${fmtDate(p.from)} – ${fmtDate(p.to)} · ${p.live
+    ?'<span class="tag tag-green">cari ay — bu günə qədər</span>'
+    :'<span class="tag tag-gray">bağlanıb — «vəziyyət» rəqəmləri ay bağlananda saxlanmış şəkildən</span>'}`
+    +(p.legacySnapshot?`<div class="notice" style="margin-top:8px;">Bu ay əvvəlki versiyada bağlanıb — şəkildə təhsilatçı/satıcı yoxdur, bölgüdə hamısı «Təyin olunmayıb» görünür. Admin «Hesabat ayları» ekranında «Yekunu yenidən hesabla» ilə doldura bilər (bugünkü təyinatla).</div>`:'');
+  if(psR.tab==='general'){
+    box.innerHTML=`<div class="card"><div class="table-scroll"><table class="table-compact" id="ps-table" style="max-width:640px;"><tbody>${PS_GENERAL.map(m=>m.sec
+      ?`<tr><td colspan="2" style="background:var(--bg2,#F5F2EA);font-weight:600;">${esc(m.sec)}</td></tr>`
+      :`<tr><td>${esc(m.l)}</td><td class="num"${m.red?' style="color:var(--red);"':(m.green?' style="color:var(--green);"':'')}><strong>${psFmt(m.t,g[m.k])}</strong></td></tr>`).join('')}</tbody></table></div></div>`;
+    return;
+  }
+  if(psR.tab==='col' || psR.tab==='sp'){
+    const col=psR.tab==='col', rows=(col?d.byCollector:d.bySalesperson)||[], cols=col?PS_COL_COLUMNS:PS_SP_COLUMNS, t=psTotals(rows,col?PS_COL_KEYS:PS_SP_KEYS);
+    const tot=col
+      ?`<td class="num">${t.payCount}</td><td class="num">${fmtMoney(t.paySum)}</td><td class="num">${fmtMoney(t.retSum)}</td><td class="num">${fmtMoney(t.paySum-t.retSum)}</td><td class="num">${t.active}</td><td class="num">${fmtMoney(t.sales)}</td><td class="num">${fmtMoney(t.debt)}</td>`
+      :`<td class="num">${t.newCount}</td><td class="num">${fmtMoney(t.newSum)}</td><td class="num">${fmtMoney(t.newIlkin)}</td><td class="num">${t.active}</td><td class="num">${fmtMoney(t.sales)}</td><td class="num">${fmtMoney(t.debt)}</td>`;
+    box.innerHTML=`<div class="muted" style="font-size:12.5px;margin:0 2px 8px;">${col
+      ?'Toplanan və geri qaytarma — ödənişi qəbul edən təhsilatçıya; aktiv müqavilə, satış və borc — müqavilənin təhsilatçısına'+(p.live?' (bu gün)':' (ay bağlananda)')+'.'
+      :'Yeni müqavilələr — dövrdə; aktiv müqavilə, satış və borc — müqavilənin satıcısına'+(p.live?' (bu gün)':' (ay bağlananda)')+'.'}</div>
+      <div class="card"><div class="table-scroll rep-frame"><table class="table-compact" id="ps-table">
+      <thead><tr>${cols.map(c=>c.th).join('')}</tr></thead><tbody>${rows.length
+        ? rows.map(r=>`<tr>${cols.map(c=>c.td(r)).join('')}</tr>`).join('')+`<tr class="total-row"><td>Cəmi</td>${tot}</tr>`
+        : `<tr><td colspan="${cols.length}" class="empty" style="padding:40px;">Məlumat yoxdur</td></tr>`}</tbody></table></div></div>`;
+    return;
+  }
+  const cmp=d.compare||[];
+  if(!cmp.length){ box.innerHTML=`<div class="card muted" style="padding:40px;text-align:center;">Müqayisə üçün ay seçilməyib — filtrdə ayları işarələyib «Axtar» basın</div>`; return; }
+  box.innerHTML=`<div class="card"><div class="table-scroll rep-frame"><table class="table-compact" id="ps-table">
+    <thead><tr><th>Göstərici</th>${cmp.map(m=>`<th class="num">${esc(m.period.ad)}<br><span class="muted" style="font-weight:400;font-size:11px;">${m.period.live?'bu günə':'bağlanıb'}</span></th>`).join('')}</tr></thead>
+    <tbody>${PS_GENERAL.map(x=>x.sec
+      ?`<tr><td colspan="${cmp.length+1}" style="font-weight:600;">${esc(x.sec)}</td></tr>`
+      :`<tr><td>${esc(x.l)}</td>${cmp.map(m=>`<td class="num">${psFmt(x.t,m.general[x.k])}</td>`).join('')}</tr>`).join('')}</tbody></table></div></div>`;
+}
+function renderReportPeriodSummary(){
+  psR.applied=null; psR.data=null; psR.err=''; psR.loading=false; psR.req++;
+  const list=psPeriodsDesc();
+  if(!psFilters.pid || !list.some(p=>p.id===psFilters.pid)) resetPsFilters();
+  const f=psFilters;
+  const tab=(id,label)=>`<button type="button" class="tab${psR.tab===id?' active':''}" data-action="ps-tab" data-tab="${id}">${label}</button>`;
+  setContent(`
+    <div class="topbar">
+      <div><h1>Ayın yekunu</h1><div class="sub">Hesabat ayının ümumi rəqəmləri, təhsilatçılar və satıcılar üzrə bölgü, ayların müqayisəsi</div></div>
+      <div style="display:flex;gap:8px;">
+        ${canExtra('export')?`<button class="btn btn-primary" id="export-btn" data-action="export-report" data-report="period-summary" disabled>Excelə yüklə</button>`:''}
+        <button class="btn btn-ghost" data-action="nav" data-screen="reports">← Hesabatlar</button>
+      </div>
+    </div>
+    ${list.length?`<div class="card" style="padding:16px 18px;margin-bottom:14px;">
+      <div class="filters">
+        <div class="field"><label>Ay</label><select data-psfilter="pid">${list.map(p=>`<option value="${esc(p.id)}"${p.id===f.pid?' selected':''}>${esc(p.ad)}${p.status==='acik'?' (cari)':''}</option>`).join('')}</select></div>
+      </div>
+      <div style="margin-top:10px;"><div style="font-size:12.5px;font-weight:600;margin-bottom:6px;">Müqayisə üçün aylar <span id="ps-cmp-count" class="muted" style="font-weight:400;"></span>
+        <button type="button" class="btn btn-ghost btn-sm" data-action="ps-cmp-all" data-mode="all" style="margin-left:8px;">Son 12</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-action="ps-cmp-all" data-mode="none">Heç biri</button></div>
+        <div style="display:flex;flex-wrap:wrap;gap:6px 14px;">${list.map(p=>`<label style="display:inline-flex;gap:5px;align-items:center;font-size:13px;cursor:pointer;"><input type="checkbox" data-ps-cmp="${esc(p.id)}"${f.cmp.includes(p.id)?' checked':''}>${esc(p.ad)}</label>`).join('')}</div></div>
+      ${reportFilterButtonsHtml('period-summary','ps-reset')}
+    </div>
+    ${reportDirtyHtml('period-summary')}
+    <div class="tabs">${tab('general','Ümumi')}${tab('col','Təhsilatçılar üzrə')}${tab('sp','Satıcılar üzrə')}${tab('cmp','Ayların müqayisəsi')}</div>
+    <div id="ps-summary" class="muted" style="font-size:13px;margin:0 2px 10px;"></div>
+    <div id="ps-body"></div>`
+    :`<div class="banner">Hesabat ayları hələ yaradılmayıb — Administrasiya → «Hesabat ayları».</div>`}
+  `);
+  psCmpSync();
+  refreshPs();
 }
 
 /* ============ HESABAT AYLARI (ayın bağlanması; periods-api.php, QAYDALAR 40) ============
@@ -4921,7 +5119,7 @@ function renderReportSms(){
     </div>
     <div class="card" style="padding:16px 18px;margin-bottom:14px;">
       <div class="filters">
-        <div class="field"><label>Tarixdən</label>${dmyInputHtml('smfilter','from',f.from)}</div>
+        ${periodFillHtml('smfilter','from','to')}<div class="field"><label>Tarixdən</label>${dmyInputHtml('smfilter','from',f.from)}</div>
         <div class="field"><label>Tarixədək</label>${dmyInputHtml('smfilter','to',f.to)}</div>
         <div class="field"><label>Növ</label><select data-smfilter="nov">${o('','Hamısı',f.nov)}${Object.entries(SMS_TYPES).map(([k,l])=>o(k,l,f.nov)).join('')}</select></div>
         <div class="field"><label>Nəticə</label><select data-smfilter="status">${o('','Hamısı',f.status)}${Object.entries(SM_STATUS).map(([k,v])=>o(k,v[0],f.status)).join('')}</select></div>
@@ -5016,7 +5214,7 @@ function renderFieldSales(){
     <div class="card" style="padding:16px 18px;margin-bottom:14px;">
       <div class="filters">
         <div class="field"><label>Status</label><select data-fsfilter="status">${o('','Hamısı',f.status)}${Object.entries(FS_STATUS).map(([k,v])=>o(k,v[0],f.status)).join('')}</select></div>
-        <div class="field"><label>Satış tarixindən</label><input type="date" data-fsfilter="from" value="${esc(f.from)}"></div>
+        ${periodFillHtml('fsfilter','from','to')}<div class="field"><label>Satış tarixindən</label><input type="date" data-fsfilter="from" value="${esc(f.from)}"></div>
         <div class="field"><label>Satış tarixinədək</label><input type="date" data-fsfilter="to" value="${esc(f.to)}"></div>
         <div class="field"><label>Satıcı</label><select data-fsfilter="satici">${o('','Hamısı',f.satici)}${sps.map(x=>o(x.id,fullName(x),f.satici)).join('')}</select></div>
         <div class="field"><label>OTP</label><select data-fsfilter="otp">${o('','Hamısı',f.otp)}${Object.entries(FS_OTP).map(([k,v])=>o(k,v[2],f.otp)).join('')}</select></div>
@@ -5410,7 +5608,7 @@ function renderReportDiscounts(){
     </div>
     <div class="card" style="padding:16px 18px;margin-bottom:14px;">
       <div class="filters">
-        <div class="field"><label>Tarixdən</label><input type="date" data-enfilter="from" value="${esc(f.from)}"></div>
+        ${periodFillHtml('enfilter','from','to')}<div class="field"><label>Tarixdən</label><input type="date" data-enfilter="from" value="${esc(f.from)}"></div>
         <div class="field"><label>Tarixədək</label><input type="date" data-enfilter="to" value="${esc(f.to)}"></div>
         <div class="field"><label>Təhsilatçı (hazırkı)</label><select data-enfilter="collector">${o('','Hamısı',f.collector)}${o('__none__','Təyin olunmayıb',f.collector)}${cols.map(c=>o(c.id,fullName(c),f.collector)).join('')}</select></div>
       </div>
@@ -5623,6 +5821,13 @@ const REPORT_EXPORTS={
       ];
     },
   },
+  'period-summary':{
+    title:'Ayın yekunu', file:'Ayin_yekunu',
+    rows:()=>psResultRows(),
+    filters:()=>psFilterDescription(),
+    totals:()=>{ const g=psR.data.general; return [['Toplanan (dövrdə)',g.paySum],['Qalan borc',g.debt],['Yeni satış',g.newSum]]; },
+    sheets:()=>psSheets(),
+  },
   'sms-bulk':{
     title:'Toplu SMS — alıcılar', file:'Toplu_SMS',
     columns:()=>SB_COLUMNS,
@@ -5753,6 +5958,7 @@ const REPORT_SEARCH={
   'collector-plan':{filters:()=>cpFilters, applied:()=>cpR.applied, search:loadCollectorPlan},
   'risky-nofin':{filters:()=>rnFilters, applied:()=>rnR.applied, search:searchRiskyNofin},
   'debt-payments':{filters:()=>dpFilters, applied:()=>dpR.applied, search:searchDebtPayments},
+  'period-summary':{filters:()=>psFilters, applied:()=>psR.applied, search:searchPeriodSummary},
   'calls-overdue':{filters:()=>clOF, applied:()=>clR.overdue.applied, search:()=>clSearch('overdue')},
   'calls-history':{filters:()=>clHF, applied:()=>clR.history.applied, search:()=>clSearch('history')},
   'report-calls':{filters:()=>rcFilters, applied:()=>rcR.applied, search:searchCallsReport},
@@ -6063,7 +6269,7 @@ function renderHistory(){
 /* ============ SƏLAHİYYƏTLƏR EKRANI (yalnız admin) ============
    Hər istifadəçi üçün: ekran hüquqları (Baxış/Dəyişiklik/Silmə), ayrıca hüquqlar və hansı müqavilələri görə biləcəyi
    (satıcı / təhsilatçı / kurator əhatəsi). Yadda saxlama serverdə yoxlanılır və loga yazılır. */
-const UA_MAX={periods:2,dashboard:1,payments:2,'collector-mobile':2,'sales-mobile':2,'field-sales-review':2,'debt-inquiry':1,'report-overdue':1,'report-collections':1,'report-contracts':1,'report-debtor-sales':1,'report-monthly-plan':1,'report-debt-payments':1,'report-calls':1,'report-closing':1,'report-discounts':1,'report-sms':1,'report-collector-plan':1,'report-risky-nofin':1,'sms-bans':2,'sms-bulk':2,'reassign-collector':2,'reassign-curator':2,'sales-import':2}; // bu ekranlarda yuxarı səviyyə mənasızdır
+const UA_MAX={periods:2,dashboard:1,payments:2,'collector-mobile':2,'sales-mobile':2,'field-sales-review':2,'debt-inquiry':1,'report-overdue':1,'report-collections':1,'report-contracts':1,'report-debtor-sales':1,'report-monthly-plan':1,'report-debt-payments':1,'report-calls':1,'report-closing':1,'report-discounts':1,'report-sms':1,'report-collector-plan':1,'report-risky-nofin':1,'report-period-summary':1,'sms-bans':2,'sms-bulk':2,'reassign-collector':2,'reassign-curator':2,'sales-import':2}; // bu ekranlarda yuxarı səviyyə mənasızdır
 const UA_LEVELS=[[1,'Baxış'],[2,'Dəyişiklik'],[3,'Silmə']];
 const UA_EXTRA_HINT={'fs-block-approve':'qadağa olan (məhkəmə/icra, 4-dən çox ödənilməmiş taksit) mobil satışı «Sahə satışlarının yoxlanması» ekranında rəhbərin razılığı ilə, səbəb yazaraq təsdiq etmək','sms-resend':'«SMS-lər» hesabatından göndərilməmiş SMS-i yenidən göndərmək','goods-return':'ödəniş ekranında "Mal qaytarılması" qeydi','court-notes':'müqavilədə məhkəmə qeydi əlavə etmək / silmək','export':'hesabatları Excelə yükləmək (hər export logda qalır)','payment-edit':'qeyd olunmuş ödənişin məbləğini/tarixini dəyişmək','payment-delete':'qeyd olunmuş ödənişi silmək','discount':'ödəniş ekranında endirim etmək və ya qalan borcu silmək (səbəb məcburi; pul sayılmır)','contract-status':'müqavilənin statusunu əllə dəyişmək (Normal, Gecikmə, Məhkəmə, İcra…); ödəniş zamanı avtomatik dəyişiklik bu hüquqdan asılı deyil'};
 const UA_SCOPE_TYPES=[['salespeople','Satıcılar'],['collectors','Təhsilatçılar'],['curators','Kuratorlar']];
@@ -6451,6 +6657,9 @@ document.addEventListener('click', async (e)=>{
   if(action==='lk-edit-value'){ openLookupValueForm(id); return; }
   if(action==='lk-delete-value'){ await withButtonLoading(btn, ()=>deleteLookup('lookup_values', id)); return; }
   if(action==='dp-reset'){ resetDpFilters(); renderReportDebtPayments(); return; }
+  if(action==='ps-reset'){ resetPsFilters(); renderReportPeriodSummary(); return; }
+  if(action==='ps-tab'){ psR.tab=btn.dataset.tab; refreshPs(); return; }
+  if(action==='ps-cmp-all'){ psCmpAll(btn.dataset.mode); return; }
   if(action==='dp-tab'){ dpR.tab=btn.dataset.tab==='detail'?'detail':'summary'; pageNum['report-debt-payments']=1;
     document.querySelectorAll('.tabs .tab').forEach(t=>t.classList.toggle('active', t.dataset.tab===dpR.tab)); refreshDp(); return; }
   if(action==='mp-reset'){ resetMpFilters(); renderReportMonthlyPlan(); return; }
@@ -6550,6 +6759,9 @@ document.addEventListener('change', (e)=>{
   if(t.id==='per-init-start'){ const n=document.getElementById('per-init-name'); if(n && t.value) n.value=periodSuggestName(t.value); return; }
   if(t.id==='contracts-status-filter'){ contractStatusFilter=t.value; pageNum.contracts=1; const sv=document.getElementById('search-contracts'); renderContracts(sv?sv.value:''); return; }
   const ds=t.dataset||{};
+  if(ds.periodFill!==undefined){ periodFillApply(t); return; }
+  if(ds.psfilter){ psFilters[ds.psfilter]=t.value; if(ds.psfilter==='pid' && !psFilters.cmp.includes(t.value)) psCmpSuggest(); updateReportDirty('period-summary'); return; }
+  if(ds.psCmp!==undefined){ psCmpToggle(ds.psCmp, t.checked); return; }
   if(ds.cfilter){ collFilters[ds.cfilter]=t.value; updateReportDirty('collections'); return; }
   if(ds.mselOpt==='collector'){ const v=t.value, sel=collFilters.collector.filter(x=>x!==v); if(t.checked) sel.push(v); collFilters.collector=sel; collMselSync(); return; }
   if(ds.dsfilter){ dsFilters[ds.dsfilter]=t.value; updateReportDirty('debtor-sales'); return; }

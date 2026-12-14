@@ -51,7 +51,8 @@ $REPORT_SCREENS = [
     'sms' => 'report-sms',
     'risky-nofin' => 'report-risky-nofin',   // Hesabat: FİN-siz riskli müştərilər (QAYDALAR 59)
     'collector-plan' => 'report-collector-plan',   // Hesabat: Təhsilatçılar üzrə plan (əvvəl «Təhsilatçı hesabatları» ekranının tabı idi)
-    'dashboard' => 'dashboard',   // İdarə paneli: bütün kartlar bir sorğuda (QAYDALAR 60) — müqavilə/müştəri siyahısı brauzerə yüklənmir
+    'dashboard' => 'dashboard',
+    'period-summary' => 'report-period-summary',   // Hesabat: Ayın yekunu + ayların müqayisəsi (QAYDALAR 61)   // İdarə paneli: bütün kartlar bir sorğuda (QAYDALAR 60) — müqavilə/müştəri siyahısı brauzerə yüklənmir
 ];
 
 $report = (string) ($_GET['report'] ?? '');
@@ -106,6 +107,32 @@ if ($report === 'dashboard') {
     $d = dash_summary($pdo, $ctx, $from, $to);
     report_timing_header($t0, $tm + $GLOBALS['DASH_TIMING']);
     echo json_encode(array_merge(['from' => $from, 'to' => $to], $d, ['snapshot' => $snapshot]), JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+    exit;
+}
+
+/* ---------- Ayın yekunu + müqayisə (QAYDALAR 61) ----------
+   GET ?report=period-summary&pid=<ay> [&cmp=<ay1,ay2,...> ≤ 12]. Hesab periods.php → period_month_report. */
+if ($report === 'period-summary') {
+    $all = periods_all($pdo, true);
+    if (!$all) { fail(404, 'Hesabat ayları hələ yaradılmayıb (Administrasiya → Hesabat ayları).'); }
+    $byIdP = [];
+    foreach ($all as $pp) { $byIdP[(string) $pp['id']] = $pp; }
+    $pid = (string) ($_GET['pid'] ?? '');
+    if (!isset($byIdP[$pid])) { fail(404, 'Hesabat ayı tapılmadı.'); }
+    $cmpIds = array_values(array_unique(array_filter(array_map('trim', explode(',', (string) ($_GET['cmp'] ?? ''))), 'strlen')));
+    if (count($cmpIds) > 12) { fail(400, 'Müqayisə üçün ən çox 12 ay seçilə bilər.'); }
+    foreach ($cmpIds as $id) { if (!isset($byIdP[$id])) { fail(404, 'Hesabat ayı tapılmadı.'); } }
+    $tm['prep'] = (microtime(true) - $t0) * 1000;
+    $res = period_month_report($pdo, $ctx, $byIdP[$pid], true);
+    $cmp = [];
+    usort($cmpIds, function ($a, $b) use ($byIdP) { return strcmp((string) $byIdP[$a]['baslama'], (string) $byIdP[$b]['baslama']); });
+    foreach ($cmpIds as $id) {
+        $m = ($id === $pid) ? ['period' => $res['period'], 'general' => $res['general']] : period_month_report($pdo, $ctx, $byIdP[$id], false);
+        $cmp[] = $m;
+    }
+    $res['compare'] = $cmp;
+    report_timing_header($t0, $tm);
+    echo json_encode($res, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
     exit;
 }
 

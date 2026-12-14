@@ -109,6 +109,7 @@ if ($op === 'close') {
     if (mb_strtolower($nextAd) === mb_strtolower($p['ad'])) fail(400, 'Növbəti ayın adı bağlanan ayın adı ilə eyni ola bilməz.');
     $nid = make_uuid();
     $user = (string) ($ctx['username'] ?? '');
+    period_snapshot_cols($pdo);   // tranzaksiyadan əvvəl (ALTER)
     $rows = period_contract_state($pdo, $son);   // şəkil — bütün müqavilələr (əhatə oxuyanda tətbiq olunur)
     $sum = period_summary($pdo, $ctx, $p['baslama'], $son);
     $pdo->beginTransaction();
@@ -116,15 +117,7 @@ if ($op === 'close') {
         $up = $pdo->prepare("UPDATE report_periods SET son = ?, status = 'bagli', closedBy = ?, closedAt = ? WHERE id = ? AND status = 'acik'");
         $up->execute([$son, $user, gmdate('Y-m-d H:i:s'), $p['id']]);
         if ($up->rowCount() !== 1) throw new RuntimeException('Ay eyni anda başqa istifadəçi tərəfindən dəyişdirilib — səhifəni yeniləyin.');
-        $pdo->prepare("DELETE FROM period_snapshots WHERE periodId = ?")->execute([$p['id']]);
-        foreach (array_chunk($rows, 200) as $chunk) {
-            $ph = []; $vals = [];
-            foreach ($chunk as $r) {
-                $ph[] = '(?,?,?,?,?,?,?,?,?,?)';
-                array_push($vals, $p['id'], $r['id'], $r['closed'], $r['closeDate'], $r['netSale'], $r['ilkin'], $r['paid'], $r['disc'], $r['ret'], $r['debt']);
-            }
-            $pdo->prepare("INSERT INTO period_snapshots (periodId, contractId, closed, closeDate, netSale, ilkin, paid, disc, ret, debt) VALUES " . implode(',', $ph))->execute($vals);
-        }
+        period_snapshot_write($pdo, $p['id'], $rows);   // + təhsilatçı/satıcı (QAYDALAR 61)
         $pdo->prepare("INSERT INTO report_periods (id, ad, baslama, son, status, createdBy, createdAt) VALUES (?,?,?,NULL,'acik',?,?)")
             ->execute([$nid, $nextAd, $next, $user, gmdate('Y-m-d H:i:s')]);
         $opId = make_uuid();
@@ -147,18 +140,11 @@ if ($op === 'resnap') {
     $p = pa_period($pdo, $body['id'] ?? '');
     if ($p['status'] !== 'bagli') fail(409, 'Yalnız bağlanmış ayın yekunu yenidən hesablanır.');
     $old = period_snapshot_summary($pdo, ['role' => 'admin'], $p);
+    period_snapshot_cols($pdo);   // tranzaksiyadan əvvəl (ALTER)
     $rows = period_contract_state($pdo, (string) $p['son']);
     $pdo->beginTransaction();
     try {
-        $pdo->prepare("DELETE FROM period_snapshots WHERE periodId = ?")->execute([$p['id']]);
-        foreach (array_chunk($rows, 200) as $chunk) {
-            $ph = []; $vals = [];
-            foreach ($chunk as $r) {
-                $ph[] = '(?,?,?,?,?,?,?,?,?,?)';
-                array_push($vals, $p['id'], $r['id'], $r['closed'], $r['closeDate'], $r['netSale'], $r['ilkin'], $r['paid'], $r['disc'], $r['ret'], $r['debt']);
-            }
-            $pdo->prepare("INSERT INTO period_snapshots (periodId, contractId, closed, closeDate, netSale, ilkin, paid, disc, ret, debt) VALUES " . implode(',', $ph))->execute($vals);
-        }
+        period_snapshot_write($pdo, $p['id'], $rows);   // + təhsilatçı/satıcı (QAYDALAR 61)
         $new = period_snapshot_summary($pdo, ['role' => 'admin'], $p);
         $ch = [];
         foreach (['active' => 'Aktiv müqavilə', 'sales' => 'Ümumi satış', 'collectedTotal' => 'Toplanmış', 'debt' => 'Qalan borc', 'closed' => 'Bağlanan'] as $k => $l) {

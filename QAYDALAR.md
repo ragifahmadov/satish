@@ -398,3 +398,13 @@ Bu fayl brauzerdən açılmır (`.htaccess`). Yeni ekran/hesabat/skript əlavə 
      Yeni = yarımçıq olmayan, tarixi dövrdə, satış = ümumi məbləğ; Geri qaytarma/Endirim — bağlılar da. Dəyişəndə phpit [AQ] (köhnə ↔ yeni tutuşdurma) yenilənməlidir.
    • Əhatə — `authz_contract_scope`; admin/əhatəsiz üçün əlavə şərt yoxdur. Bağlı təhsilatçı (mobil) — 403.
    • Panel hər açılanda (və ay seçiləndə) təzə sorğu göndərir — yerli sayğac artırılması (köhnə `dashMonthTotal`, `dashRet`) yoxdur.
+61. **Ay bağlanması — 2-ci mərhələ: «Ay» seçimi + hesabat «Ayın yekunu»** (`periods.php` → `period_month_report`, `period_snapshot_write`, `period_snapshot_cols`; `report-api.php?report=period-summary`; brauzer `periodFillHtml`, `renderReportPeriodSummary`):
+   • «Ay» seçimi 8 yerdə: Təhsilat hesabatı, Borclu müştərilərə satışlar, Borc ödənişləri, Hesabat: Zənglər, Endirimlər, SMS-lər, Zəng tarixçəsi, Sahə satışlarının yoxlanması.
+     Ayı seçəndə mövcud «dan/dək» xanaları doldurulur (açıq ayın sonu — bu gün) və onların öz «change» hadisəsi işləyir; xanalar əl ilə dəyişdirilə bilər, server dəyişmir.
+     Yeni tarix intervallı hesabata da `periodFillHtml(attr, fromKey, toKey)` əlavə edin və SCREEN_DEPS-ə `periods` yazın.
+   • Hesabat «Ayın yekunu» (ekran `report-period-summary`, öz hüququ — defolt 0; needs boş, adlar serverdən): bir ay + 12-yə qədər ayın müqayisəsi (`cmp`), tablar Ümumi / Təhsilatçılar üzrə / Satıcılar üzrə / Ayların müqayisəsi, «Axtar», Excel (4 vərəq + Məlumat) + log.
+     Açıq ay — bu günə qədər (canlı, `period_summary(başlanğıc, bu gün)` ilə eyni); bağlı ay — «vəziyyət» (aktiv, satış, toplanmış, borc, bağlanan) ŞƏKİLDƏN, «dövr» (ödəniş, qaytarma, endirim, yeni müqavilə) — canlı.
+     Toplanan/qaytarma — ödənişi QƏBUL EDƏN təhsilatçıya (`payments.collectorId`); aktiv/satış/borc — müqavilənin təhsilatçısı/satıcısı (bağlı ayda şəkildəki); yeni müqavilə — satıcıya.
+     Əhatə hamısında `authz_contract_scope` — cəmlər bölgülərin cəminə bərabərdir (phpit [AR]).
+   • Şəkil (`period_snapshots`) indi `collectorId`, `salespersonId` saxlayır (sütunlar avtomatik — `period_snapshot_cols`, ALTER olduğu üçün tranzaksiyadan ƏVVƏL). Köhnə bağlanmış aylarda boşdur →
+     hesabatda xəbərdarlıq (`legacySnapshot`); admin «Yekunu yenidən hesabla» ilə doldurur (bugünkü təyinatla).

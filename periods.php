@@ -27,7 +27,8 @@ function periods_ensure($pdo) {
     $pdo->exec("CREATE TABLE IF NOT EXISTS period_snapshots (
         periodId CHAR(36) NOT NULL, contractId CHAR(36) NOT NULL, closed TINYINT NOT NULL, closeDate DATE NULL,
         netSale DECIMAL(14,2) NOT NULL, ilkin DECIMAL(14,2) NOT NULL, paid DECIMAL(14,2) NOT NULL, disc DECIMAL(14,2) NOT NULL,
-        ret DECIMAL(14,2) NOT NULL, debt DECIMAL(14,2) NOT NULL, PRIMARY KEY (periodId, contractId))" . $cs);
+        ret DECIMAL(14,2) NOT NULL, debt DECIMAL(14,2) NOT NULL, collectorId CHAR(36) NULL, salespersonId CHAR(36) NULL,
+        PRIMARY KEY (periodId, contractId))" . $cs);
     $done = true;
 }
 
@@ -138,7 +139,7 @@ function period_write_check($pdo, $ctx, $col, $method, $id, $body) {
 function period_contract_state($pdo, $end, $cSql = '1=1', $cP = []) {
     $ids = contract_status_ids($pdo);
     $closedId = (string) ($ids['bagli'] ?? '');
-    $st = $pdo->prepare("SELECT c.id, c.tarix, c.meblag, c.ilkinOdenis, c.statusId, c.statusTarix,
+    $st = $pdo->prepare("SELECT c.id, c.tarix, c.meblag, c.ilkinOdenis, c.statusId, c.statusTarix, c.currentCollectorId, c.salespersonId,
             COALESCE(ps.paid, 0) AS paid, COALESCE(ps.ret, 0) AS ret, COALESCE(ps.disc, 0) AS disc
         FROM contracts c
         LEFT JOIN (SELECT contractId,
@@ -154,9 +155,37 @@ function period_contract_state($pdo, $end, $cSql = '1=1', $cP = []) {
         $closed = $closedId !== '' && (string) $r['statusId'] === $closedId && (string) $r['statusTarix'] !== '' && (string) $r['statusTarix'] <= $end;
         $out[] = ['id' => (string) $r['id'], 'tarix' => (string) $r['tarix'], 'closed' => $closed ? 1 : 0, 'closeDate' => $closed ? (string) $r['statusTarix'] : null,
             'netSale' => round($net, 2), 'ilkin' => round((float) $r['ilkinOdenis'], 2), 'paid' => round((float) $r['paid'], 2),
-            'disc' => round((float) $r['disc'], 2), 'ret' => round((float) $r['ret'], 2), 'debt' => round($net - (float) $r['ilkinOdenis'] - (float) $r['paid'], 2)];
+            'disc' => round((float) $r['disc'], 2), 'ret' => round((float) $r['ret'], 2), 'debt' => round($net - (float) $r['ilkinOdenis'] - (float) $r['paid'], 2),
+            'col' => (string) ($r['currentCollectorId'] ?? ''), 'sp' => (string) ($r['salespersonId'] ?? '')];
     }
     return $out;
+}
+
+// Şəklin yazılması (ayın bağlanması və «Yekunu yenidən hesabla»): təhsilatçı/satıcı da yazılır (QAYDALAR 61)
+// Köhnə cədvələ təhsilatçı/satıcı sütunları — yalnız şəkil yazılanda və «Ayın yekunu»nda yoxlanır (hər sorğuda yox).
+// DİQQƏT: ALTER MySQL-də tranzaksiyanı bağlayır — tranzaksiyadan ƏVVƏL çağırın.
+function period_snapshot_cols($pdo) {
+    static $done = false;
+    if ($done) return;
+    periods_ensure($pdo);
+    foreach (['collectorId', 'salespersonId'] as $col) {
+        try { $pdo->query("SELECT $col FROM period_snapshots WHERE 1 = 0"); }
+        catch (Throwable $e) { $pdo->exec("ALTER TABLE period_snapshots ADD COLUMN $col CHAR(36) NULL"); }
+    }
+    $done = true;
+}
+function period_snapshot_write($pdo, $periodId, $rows) {
+    $pdo->prepare("DELETE FROM period_snapshots WHERE periodId = ?")->execute([$periodId]);
+    foreach (array_chunk($rows, 200) as $chunk) {
+        $ph = []; $vals = [];
+        foreach ($chunk as $r) {
+            $ph[] = '(?,?,?,?,?,?,?,?,?,?,?,?)';
+            array_push($vals, $periodId, $r['id'], $r['closed'], $r['closeDate'], $r['netSale'], $r['ilkin'], $r['paid'], $r['disc'], $r['ret'], $r['debt'],
+                $r['col'] !== '' ? $r['col'] : null, $r['sp'] !== '' ? $r['sp'] : null);
+        }
+        $pdo->prepare("INSERT INTO period_snapshots (periodId, contractId, closed, closeDate, netSale, ilkin, paid, disc, ret, debt, collectorId, salespersonId) VALUES "
+            . implode(',', $ph))->execute($vals);
+    }
 }
 
 // Ayın yekunu (önizləmə və idarə paneli): dövr [$from, $to] (hər ikisi daxil), əhatə daxilində
@@ -275,6 +304,109 @@ function dash_summary($pdo, $ctx, $from, $to) {
         'ret' => ['count' => (int) $b['rn'], 'total' => round((float) $b['rt'], 2), 'monthCount' => (int) $b['rmn'], 'monthTotal' => round((float) $b['rmt'], 2),
             'discCount' => (int) $b['dn'], 'discTotal' => round((float) $b['dt'], 2), 'discMonthCount' => (int) $b['dmn'], 'discMonthTotal' => round((float) $b['dmt'], 2)],
         'recent' => $recent];
+}
+
+/* ---------- Hesabat «Ayın yekunu» (QAYDALAR 61) ----------
+   Bir ay: ümumi rəqəmlər + təhsilatçılar üzrə + satıcılar üzrə. Açıq ay — bu günə qədər (canlı), bağlı ay — «anlıq» rəqəmlər şəkildən.
+   «Anlıq» (vəziyyət): aktiv müqavilə, ümumi satış, toplanmış, qalan borc — müqavilənin təhsilatçısı/satıcısı (bağlı ayda şəkildəki) üzrə.
+   «Dövr» (axın): ödəniş/geri qaytarma/endirim — ödənişi QƏBUL EDƏN təhsilatçı (payments.collectorId) üzrə; yeni müqavilələr — satıcı üzrə.
+   Bağlanan: status Bağlı, bağlanma tarixi dövrdə. Əhatə: hamısı authz_contract_scope (cəmlər bölgülərin cəminə bərabərdir).
+   Açıq ayın ümumi rəqəmləri period_summary(baslama, bu gün) ilə, bağlı ayın «dövr» rəqəmləri period_summary(baslama, son) ilə EYNİDİR (phpit [AR]). */
+function period_month_report($pdo, $ctx, $p, $withGroups = true) {
+    period_snapshot_cols($pdo);
+    $closedMonth = ($p['status'] === 'bagli');
+    $from = (string) $p['baslama'];
+    $to = $closedMonth ? (string) $p['son'] : baku_today();
+    [$cSql, $cP] = authz_contract_scope($ctx, 'c', 'pm');
+    $g = ['active' => 0, 'sales' => 0.0, 'collectedTotal' => 0.0, 'debt' => 0.0, 'closed' => 0, 'newCount' => 0, 'newSum' => 0.0, 'newIlkin' => 0.0,
+          'payCount' => 0, 'paySum' => 0.0, 'retCount' => 0, 'retSum' => 0.0, 'discCount' => 0, 'discSum' => 0.0];
+    $byCol = []; $bySp = [];
+    $grp = function (&$arr, $id) {
+        $id = (string) $id;
+        if (!isset($arr[$id])) $arr[$id] = ['id' => $id, 'active' => 0, 'sales' => 0.0, 'debt' => 0.0, 'payCount' => 0, 'paySum' => 0.0, 'retSum' => 0.0, 'newCount' => 0, 'newSum' => 0.0, 'newIlkin' => 0.0];
+        return $id;
+    };
+    // 1) «Anlıq» — müqavilələr üzrə
+    $legacy = false;
+    if ($closedMonth) {
+        $st = $pdo->prepare("SELECT s.closed, s.closeDate, s.netSale, s.ilkin, s.paid, s.disc, s.debt, s.collectorId AS col, s.salespersonId AS sp
+            FROM period_snapshots s JOIN contracts c ON c.id = s.contractId WHERE s.periodId = :pid AND $cSql");
+        $st->execute(array_merge($cP, [':pid' => $p['id']]));
+        $rows = $st->fetchAll();
+        $n = 0; $assigned = 0;
+        foreach ($rows as $r) { $n++; if ((string) $r['col'] !== '' || (string) $r['sp'] !== '') $assigned++; }
+        $legacy = ($n > 0 && $assigned === 0);   // köhnə şəkil — təhsilatçı/satıcı yazılmayıb («Yekunu yenidən hesabla»)
+    } else {
+        $rows = period_contract_state($pdo, $to, $cSql, $cP);
+    }
+    foreach ($rows as $r) {
+        $isClosed = (int) $r['closed'] === 1;
+        $cd = $r['closeDate'] ?? null;
+        if ($isClosed && $cd !== null && (string) $cd >= $from && (string) $cd <= $to) $g['closed']++;
+        if ($isClosed) continue;
+        $net = (float) $r['netSale']; $debt = (float) $r['debt'];
+        $g['active']++; $g['sales'] += $net; $g['collectedTotal'] += (float) $r['paid'] - (float) $r['disc'] + (float) $r['ilkin']; $g['debt'] += $debt;
+        if ($withGroups) {
+            $k = $grp($byCol, $r['col'] ?? ''); $byCol[$k]['active']++; $byCol[$k]['sales'] += $net; $byCol[$k]['debt'] += $debt;
+            $k = $grp($bySp, $r['sp'] ?? ''); $bySp[$k]['active']++; $bySp[$k]['sales'] += $net; $bySp[$k]['debt'] += $debt;
+        }
+    }
+    // 2) «Dövr» — ödənişlər (qəbul edən təhsilatçı üzrə)
+    $q = $pdo->prepare("SELECT COALESCE(p.collectorId, '') AS col,
+            COUNT(CASE WHEN p.emeliyyatNovu IS NULL OR p.emeliyyatNovu NOT IN ('Geri qaytarma', 'Endirim') THEN 1 END) AS payCount,
+            COALESCE(SUM(CASE WHEN p.emeliyyatNovu IS NULL OR p.emeliyyatNovu NOT IN ('Geri qaytarma', 'Endirim') THEN p.meblag ELSE 0 END), 0) AS paySum,
+            COUNT(CASE WHEN p.emeliyyatNovu = 'Geri qaytarma' THEN 1 END) AS retCount,
+            COALESCE(SUM(CASE WHEN p.emeliyyatNovu = 'Geri qaytarma' THEN -p.meblag ELSE 0 END), 0) AS retSum,
+            COUNT(CASE WHEN p.emeliyyatNovu = 'Endirim' THEN 1 END) AS discCount,
+            COALESCE(SUM(CASE WHEN p.emeliyyatNovu = 'Endirim' THEN p.meblag ELSE 0 END), 0) AS discSum
+        FROM payments p JOIN contracts c ON c.id = p.contractId
+        WHERE p.odemeTarixi >= :sfrom AND p.odemeTarixi <= :sto AND $cSql GROUP BY COALESCE(p.collectorId, '')");
+    $q->execute(array_merge($cP, [':sfrom' => $from, ':sto' => $to]));
+    foreach ($q->fetchAll() as $r) {
+        foreach (['payCount', 'retCount', 'discCount'] as $k) $g[$k] += (int) $r[$k];
+        foreach (['paySum', 'retSum', 'discSum'] as $k) $g[$k] += (float) $r[$k];
+        if ($withGroups && ((int) $r['payCount'] > 0 || (float) $r['retSum'] != 0)) {
+            $k = $grp($byCol, $r['col']); $byCol[$k]['payCount'] += (int) $r['payCount']; $byCol[$k]['paySum'] += (float) $r['paySum']; $byCol[$k]['retSum'] += (float) $r['retSum'];
+        }
+    }
+    // 3) «Dövr» — yeni müqavilələr (satıcı üzrə); satış = xalis (dövrün sonuna qədərki geri qaytarmalarla), period_summary kimi
+    $nq = $pdo->prepare("SELECT COALESCE(c.salespersonId, '') AS sp, COUNT(*) AS n,
+            COALESCE(SUM(COALESCE(c.meblag, 0) - COALESCE(r.ret, 0)), 0) AS sale, COALESCE(SUM(COALESCE(c.ilkinOdenis, 0)), 0) AS ilkin
+        FROM contracts c LEFT JOIN (SELECT contractId, SUM(-meblag) AS ret FROM payments WHERE emeliyyatNovu = 'Geri qaytarma' AND odemeTarixi <= :rend GROUP BY contractId) r ON r.contractId = c.id
+        WHERE c.tarix >= :nfrom AND c.tarix <= :nto AND $cSql AND " . fs_complete_sql('c') . " GROUP BY COALESCE(c.salespersonId, '')");
+    $nq->execute(array_merge($cP, [':rend' => $to, ':nfrom' => $from, ':nto' => $to]));
+    foreach ($nq->fetchAll() as $r) {
+        $g['newCount'] += (int) $r['n']; $g['newSum'] += (float) $r['sale']; $g['newIlkin'] += (float) $r['ilkin'];
+        if ($withGroups) { $k = $grp($bySp, $r['sp']); $bySp[$k]['newCount'] += (int) $r['n']; $bySp[$k]['newSum'] += (float) $r['sale']; $bySp[$k]['newIlkin'] += (float) $r['ilkin']; }
+    }
+    foreach (['sales', 'collectedTotal', 'debt', 'newSum', 'newIlkin', 'paySum', 'retSum', 'discSum'] as $k) $g[$k] = round($g[$k], 2);
+    $out = ['period' => period_out($p) + ['from' => $from, 'to' => $to, 'live' => !$closedMonth, 'legacySnapshot' => $legacy], 'general' => $g];
+    if ($withGroups) {
+        $names = function ($table, $ids) use ($pdo) {
+            $ids = array_values(array_filter(array_keys($ids), 'strlen'));
+            if (!$ids) return [];
+            $ph = implode(',', array_fill(0, count($ids), '?'));
+            $st = $pdo->prepare("SELECT id, soyad, ad, ataAdi FROM `$table` WHERE id IN ($ph)");
+            $st->execute($ids);
+            $m = [];
+            foreach ($st->fetchAll() as $r) { $m[(string) $r['id']] = audit_full_name($r); }
+            return $m;
+        };
+        $fin = function ($arr, $table) use ($names) {
+            $nm = $names($table, $arr);
+            $out = [];
+            foreach ($arr as $id => $r) {
+                foreach (['sales', 'debt', 'paySum', 'retSum', 'newSum', 'newIlkin'] as $k) $r[$k] = round($r[$k], 2);
+                $r['name'] = $id === '' ? '' : ($nm[$id] ?? '(silinib)');
+                $out[] = $r;
+            }
+            usort($out, function ($a, $b) { if (($a['id'] === '') !== ($b['id'] === '')) return $a['id'] === '' ? 1 : -1; return strcmp(mb_strtolower($a['name']), mb_strtolower($b['name'])); });
+            return $out;
+        };
+        $out['byCollector'] = $fin($byCol, 'collectors');
+        $out['bySalesperson'] = $fin($bySp, 'salespeople');
+    }
+    return $out;
 }
 
 // Bağlı ayın «anlıq» kartları — bağlanma anındakı şəkildən (əhatə: müqavilənin bugünkü təyinatı ilə)

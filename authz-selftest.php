@@ -379,6 +379,23 @@ t('İdarə paneli: əhatədə heç nə seçilməyib — bütün kartlar 0',
     ($e = dash_summary($pdo, mk(['dashboard' => 1], [], 'selected', ['salespeople' => [], 'collectors' => [], 'curators' => []]), $dsF, $dsT))['kpi']['active'] === 0
     && $e['kpi']['month'] == 0 && $e['ret']['count'] === 0 && $e['recent'] === []);
 
+/* ---------- Hesabat «Ayın yekunu» (QAYDALAR 61) — real bazada işləyir ---------- */
+t('Ayın yekunu: hüquq açarı reyestrdə, needs boşdur (hamısı report-api-dan); hüquqsuz girişi yoxdur',
+    isset(perm_screens()['report-period-summary']) && perm_screen_needs()['report-period-summary'] === []
+    && authz_can(mk(['report-period-summary' => 1]), 'report-period-summary', 1) && !authz_can(mk([]), 'report-period-summary', 1));
+$psAll = periods_all($pdo, true);
+if ($psAll) {
+    $psP = end($psAll);
+    $psR = period_month_report($pdo, ['role' => 'admin'], $psP, true);
+    $psSum = function ($arr, $k) { $s = 0; foreach ($arr as $x) $s += $x[$k]; return $s; };
+    t('Ayın yekunu (' . $psP['ad'] . ', admin): təhsilatçı və satıcı bölgüsünün cəmi ümumi rəqəmlərə bərabərdir',
+        abs($psSum($psR['byCollector'], 'paySum') - $psR['general']['paySum']) < 0.05 && abs($psSum($psR['byCollector'], 'debt') - $psR['general']['debt']) < 0.05
+        && $psSum($psR['bySalesperson'], 'newCount') == $psR['general']['newCount'] && $psSum($psR['bySalesperson'], 'active') == $psR['general']['active'],
+        json_encode($psR['general']));
+} else {
+    t('Ayın yekunu: hesabat ayları yoxdur — real bazada yoxlanmadı', true);
+}
+
 /* ---------- nəticə ---------- */
 $fail = 0;
 foreach ($results as $r) { if (!$r[1]) $fail++; }

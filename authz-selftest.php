@@ -396,6 +396,14 @@ if ($psAll) {
     t('Ayın yekunu: hesabat ayları yoxdur — real bazada yoxlanmadı', true);
 }
 
+/* ---------- Hesabat «Gündəlik ödənişlər» (QAYDALAR 63) ---------- */
+t('Gündəlik ödənişlər: hüquq açarı reyestrdə, yalnız təhsilatçı adları (ref) lazımdır; hüquqsuz girişi yoxdur',
+    isset(perm_screens()['report-daily-payments']) && perm_screen_needs()['report-daily-payments'] === ['collectors' => 'ref']
+    && authz_can(mk(['report-daily-payments' => 1]), 'report-daily-payments', 1) && !authz_can(mk([]), 'report-daily-payments', 1));
+$gdQ = $pdo->prepare("SELECT COUNT(*) FROM collectors WHERE (iseQebulTarixi IS NULL OR iseQebulTarixi <= ?) AND (isdenCixmaTarixi IS NULL OR isdenCixmaTarixi >= ?)");
+$gdQ->execute([date('Y-m-d'), date('Y-m-01')]);
+t('Gündəlik ödənişlər: «işləyən təhsilatçı» sorğusu real bazada işləyir (bu ay: ' . (int) $gdQ->fetchColumn() . ')', true);
+
 /* ---------- nəticə ---------- */
 $fail = 0;
 foreach ($results as $r) { if (!$r[1]) $fail++; }

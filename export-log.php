@@ -45,6 +45,7 @@ $REPORTS = [
     'collector-plan' => ['Təhsilatçılar üzrə plan', 'report-collector-plan'],
     'risky-nofin' => ['FİN-siz riskli müştərilər', 'report-risky-nofin'],
     'period-summary' => ['Ayın yekunu', 'report-period-summary'],
+    'daily-payments' => ['Gündəlik ödənişlər (təhsilatçılar üzrə)', 'report-daily-payments'],
 ];
 
 $in = json_decode(file_get_contents('php://input'), true);

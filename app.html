@@ -364,7 +364,7 @@ const SCREENS=[
     {id:'reassign-curator',label:'Kurator dəyişikliyi',icon:'reassign'}]},
   {group:'reports',id:'reports',label:'Hesabatlar',icon:'reports',children:[
     {id:'report-overdue',label:'Gecikmiş müqavilələr'},{id:'report-collections',label:'Təhsilat hesabatı'},{id:'report-contracts',label:'Müqavilə axtarışı'},
-    {id:'report-debtor-sales',label:'Borclu müştərilərə satışlar'},{id:'report-monthly-plan',label:'Cari ay təhsilat planı'},{id:'report-debt-payments',label:'Borc ödənişləri'},{id:'report-calls',label:'Zənglər'},{id:'report-closing',label:'Bağlanan müqavilələr'},{id:'report-discounts',label:'Endirimlər'},{id:'report-sms',label:'SMS-lər'},{id:'report-collector-plan',label:'Təhsilatçılar üzrə plan'},{id:'report-risky-nofin',label:'FİN-siz riskli müştərilər'},{id:'report-period-summary',label:'Ayın yekunu'}]},
+    {id:'report-debtor-sales',label:'Borclu müştərilərə satışlar'},{id:'report-monthly-plan',label:'Cari ay təhsilat planı'},{id:'report-debt-payments',label:'Borc ödənişləri'},{id:'report-calls',label:'Zənglər'},{id:'report-closing',label:'Bağlanan müqavilələr'},{id:'report-discounts',label:'Endirimlər'},{id:'report-sms',label:'SMS-lər'},{id:'report-collector-plan',label:'Təhsilatçılar üzrə plan'},{id:'report-risky-nofin',label:'FİN-siz riskli müştərilər'},{id:'report-period-summary',label:'Ayın yekunu'},{id:'report-daily-payments',label:'Gündəlik ödənişlər'}]},
   {group:'catalog',label:'Məlumat kitabçası',icon:'sales',children:[
     {id:'salespeople',label:'Satıcılar',icon:'sales'},
     {id:'collectors',label:'Təhsilatçılar',icon:'collector'},
@@ -383,7 +383,7 @@ let me={username:'',role:'user',screens:{},extras:{},scopeMode:'selected'};
 const SCREEN_PERM={reassign:'reassign-collector'};              // brauzer ekran adı → hüquq açarı (fərqli olanlar)
 const ADMIN_ONLY_SCREENS=['audit-log','user-access'];
 const OPEN_SCREENS=['change-password'];   // hər daxil olmuş istifadəçiyə açıq (hüquq tələb olunmur; server: password-api.php yalnız öz hesabı)
-const REPORT_SCREENS=['report-overdue','report-collections','report-contracts','report-debtor-sales','report-monthly-plan','report-debt-payments','report-calls','report-closing','report-discounts','report-sms','report-collector-plan','report-risky-nofin','report-period-summary'];   // "Hesabatlar" menyusunun alt ekranları (hər birinin öz hüququ var)
+const REPORT_SCREENS=['report-overdue','report-collections','report-contracts','report-debtor-sales','report-monthly-plan','report-debt-payments','report-calls','report-closing','report-discounts','report-sms','report-collector-plan','report-risky-nofin','report-period-summary','report-daily-payments'];   // "Hesabatlar" menyusunun alt ekranları (hər birinin öz hüququ var)
 function isAdmin(){ return me.role==='admin'; }
 function permKey(id){ return SCREEN_PERM[id]||id; }
 function can(id, level){ if(isAdmin()) return true; return (me.screens[permKey(id)]||0)>=level; }   // 1 baxış, 2 dəyişiklik, 3 silmə
@@ -606,6 +606,7 @@ const SCREEN_DEPS={
   'report-collector-plan':['collectors'],
   'report-risky-nofin':['collectors','lookup_types','lookup_values'],
   'report-period-summary':['periods'],   // hamısı report-api.php?report=period-summary-dən (QAYDALAR 61)
+  'report-daily-payments':['collectors','periods'],   // cədvəl report-api.php?report=daily-payments-dən (QAYDALAR 63)
   lookups:['lookup_types','lookup_values'],
   'company-debts':['company_debts','company_debt_ops'],
   customers:['customers'],
@@ -703,6 +704,7 @@ async function renderScreen(){
     case 'report-collector-plan': return renderReportCollectorPlan();
     case 'report-risky-nofin': return renderReportRiskyNofin();
     case 'report-period-summary': return renderReportPeriodSummary();
+    case 'report-daily-payments': return renderReportDailyPayments();
     case 'lookups': return renderLookups();
     case 'company-debts': return renderCompanyDebts();
     case 'customers': return renderCustomers();
@@ -2541,6 +2543,10 @@ function renderReports(){
       ${can('report-risky-nofin',1)?`<div class="card" data-action="nav" data-screen="report-risky-nofin" style="padding:18px 20px;cursor:pointer;">
         <div style="font-weight:600;font-size:15px;margin-bottom:6px;">FİN-siz riskli müştərilər</div>
         <div class="muted" style="font-size:13px;line-height:1.5;">FİN-i boş olan, məhkəmə/icra statusunda və ya 4-dən çox taksiti ödənilməmiş müqaviləsi olan müştərilər — FİN-i kartda doldurmaq üçün</div>
+      </div>`:''}
+      ${can('report-daily-payments',1)?`<div class="card" data-action="nav" data-screen="report-daily-payments" style="padding:18px 20px;cursor:pointer;">
+        <div style="font-weight:600;font-size:15px;margin-bottom:6px;">Gündəlik ödənişlər</div>
+        <div class="muted" style="font-size:13px;line-height:1.5;">Günlər × təhsilatçılar: hər gün hər təhsilatçının qəbul etdiyi ödənişlər, yekun və cəmi</div>
       </div>`:''}
       ${can('report-period-summary',1)?`<div class="card" data-action="nav" data-screen="report-period-summary" style="padding:18px 20px;cursor:pointer;">
         <div style="font-weight:600;font-size:15px;margin-bottom:6px;">Ayın yekunu</div>
@@ -4529,6 +4535,103 @@ function renderReportDebtPayments(){
   refreshDp();
 }
 
+/* ---- Hesabat: Gündəlik ödənişlər — təhsilatçılar üzrə (QAYDALAR 63) ----
+   Sətir = gün (dövrün hamısı), sütun = təhsilatçı (dövrdə işləyənlər + ödənişi olan digərləri), xana = həmin gün qəbul etdiyi ödənişlər
+   (Təhsilat hesabatının «Toplanmış»ı: geri qaytarma/endirim xaric, ilkin ödəniş yoxdur). Serverdən; «Axtar» qaydası; Excel nümunə faylın formasında. */
+let gdFilters={};
+let gdR={applied:null, data:null, loading:false, err:'', req:0};
+function resetGdFilters(){ const t=bakuDateIso(); gdFilters={from:t.slice(0,8)+'01', to:t, collector:''}; }
+resetGdFilters();
+function gdDays(from,to){ const out=[]; let d=new Date(from+'T00:00:00Z'); const e=new Date(to+'T00:00:00Z'); while(d<=e && out.length<400){ out.push(d.toISOString().slice(0,10)); d=new Date(d.getTime()+864e5); } return out; }
+function gdColName(c){ return c.id?(c.name+(c.left?' (işdən çıxıb)':'')):'Təyin olunmayıb'; }
+function gdMatrix(){
+  const d=gdR.data; if(!d) return {days:[], cols:[], cell:{}, rowSum:{}, colSum:{}, total:0, count:0};
+  const cell={}, rowSum={}, colSum={}; let total=0, count=0;
+  for(const c of d.cells){ (cell[c.d]=cell[c.d]||{})[c.col]=c.sum; rowSum[c.d]=(rowSum[c.d]||0)+c.sum; colSum[c.col]=(colSum[c.col]||0)+c.sum; total+=c.sum; count+=c.n; }
+  return {days:gdDays(d.from,d.to), cols:d.cols, cell, rowSum, colSum, total, count};
+}
+function gdResultRows(){ return (gdR.applied && gdR.data && !gdR.loading && !gdR.err)?gdMatrix().days:[]; }
+function gdTitle(){ const d=gdR.data; return `${fmtDate(d.from)}-${fmtDate(d.to)}-cı il tarixlərində gündəlik ödənişlər (manatla)`; }
+function gdFilterDescription(){
+  const f=gdR.applied||gdFilters, out=[{l:'Tarixdən',v:fmtDate(f.from)},{l:'Tarixədək',v:fmtDate(f.to)}];
+  if(f.collector) out.push({l:'Təhsilatçı',v:f.collector==='__none__'?'Təyin olunmayıb':collCollectorName(f.collector)});
+  return out;
+}
+// Excel: nümunə fayl kimi — başlıq sətri, «Tarix» | birləşdirilmiş «Təhsilatçı» | «Yekun», adlar, günlər, «Cəmi:»; məbləğlər rəqəm, cəmlər hesablanmış rəqəm
+function gdSheet(){
+  const m=gdMatrix(), n=m.cols.length, last=xlColName(n+1), H=v=>({v, s:1});
+  const rows=[[{v:gdTitle(), s:5}], []];
+  rows.push([H('Tarix')].concat(m.cols.map((c,i)=>i===0?H('Təhsilatçı'):H(''))).concat([H('Yekun')]));
+  rows.push([H('')].concat(m.cols.map(c=>H(gdColName(c)))).concat([H('')]));
+  for(const day of m.days){
+    const r=m.cell[day]||{};
+    rows.push([{v:day,t:'date'}].concat(m.cols.map(c=>r[c.id]!=null?{v:r[c.id],t:'money'}:'')).concat([m.rowSum[day]!=null?{v:m.rowSum[day],t:'money'}:'']));
+  }
+  rows.push([{v:'Cəmi:',s:5}].concat(m.cols.map(c=>({v:m.colSum[c.id]||0,t:'money'}))).concat([{v:m.total,t:'money'}]));
+  const merges=['A1:'+last+'1','A3:A4',xlColName(n+1)+'3:'+xlColName(n+1)+'4'];
+  if(n>1) merges.push('B3:'+xlColName(n)+'3');
+  return {name:'Gündəlik ödənişlər', raw:{rows, merges, widths:[13].concat(m.cols.map(()=>16)).concat([16])}};
+}
+async function searchDailyPayments(){
+  const f=gdFilters;
+  if(!f.from || !f.to){ gdR.err='Tarix intervalını seçin.'; gdR.applied=null; refreshGd(); return; }
+  if(f.from>f.to){ gdR.err='Başlanğıc tarixi son tarixdən böyük ola bilməz.'; gdR.applied=null; refreshGd(); return; }
+  gdR.applied=Object.assign({},f);
+  const my=++gdR.req; gdR.loading=true; gdR.err=''; refreshGd();
+  try{
+    const r=await fetch('report-api.php?report=daily-payments&from='+f.from+'&to='+f.to+(f.collector?'&collector='+encodeURIComponent(f.collector):''));
+    if(!r.ok) throw new Error(await readErr(r,'Server cavabı: '+r.status));
+    const j=await r.json();
+    if(my!==gdR.req) return;
+    gdR.data=j;
+  }catch(err){ if(my!==gdR.req) return; gdR.data=null; gdR.err='Məlumat yüklənmədi: '+err.message; gdR.applied=null; }
+  finally{ if(my===gdR.req) gdR.loading=false; }
+  if(currentScreen==='report-daily-payments') refreshGd();
+}
+function refreshGd(){
+  const box=document.getElementById('gd-body'); if(!box) return;
+  const eb=document.getElementById('export-btn'), ok=!!gdResultRows().length;
+  if(eb) eb.disabled=!ok;
+  if(gdR.err){ box.innerHTML=`<div class="banner">${esc(gdR.err)}</div>`; return; }
+  if(!gdR.applied){ box.innerHTML=`<div class="card muted" style="padding:40px;text-align:center;">${REPORT_PROMPT}</div>`; return; }
+  if(gdR.loading || !gdR.data){ box.innerHTML=`<div class="card muted" style="padding:40px;text-align:center;">Yüklənir…</div>`; return; }
+  const m=gdMatrix();
+  const money=v=>v!=null?fmtMoney(v):'';
+  box.innerHTML=`<div style="font-weight:600;margin:0 2px 10px;">${esc(gdTitle())}</div>
+    <div class="muted" style="font-size:13px;margin:0 2px 10px;"><strong>${m.cols.length}</strong> təhsilatçı &nbsp;·&nbsp; <strong>${m.count}</strong> ödəniş &nbsp;·&nbsp; Cəmi: <strong>${fmtMoney(m.total)}</strong></div>
+    <div class="card"><div class="table-scroll rep-frame"><table class="table-compact" id="gd-table">
+    <thead><tr><th rowspan="2" style="vertical-align:bottom;">Tarix</th>${m.cols.length?`<th colspan="${m.cols.length}" style="text-align:center;">Təhsilatçı</th>`:''}<th rowspan="2" class="num" style="vertical-align:bottom;">Yekun</th></tr>
+      <tr>${m.cols.map(c=>`<th class="num" style="white-space:normal;min-width:110px;">${c.id?esc(c.name):'<span class="muted">Təyin olunmayıb</span>'}${c.left?'<div class="muted" style="font-size:10.5px;font-weight:400;">işdən çıxıb</div>':''}</th>`).join('')}</tr></thead>
+    <tbody>${m.days.map(day=>{ const r=m.cell[day]||{}; return `<tr><td style="white-space:nowrap;">${fmtDate(day)}</td>${m.cols.map(c=>`<td class="num">${money(r[c.id])}</td>`).join('')}<td class="num"><strong>${money(m.rowSum[day])}</strong></td></tr>`; }).join('')}
+      <tr class="total-row"><td>Cəmi:</td>${m.cols.map(c=>`<td class="num">${fmtMoney(m.colSum[c.id]||0)}</td>`).join('')}<td class="num">${fmtMoney(m.total)}</td></tr></tbody></table></div></div>`;
+}
+function renderReportDailyPayments(){
+  gdR.applied=null; gdR.data=null; gdR.err=''; gdR.loading=false; gdR.req++;
+  const f=gdFilters;
+  const opts=state.collectors.slice().sort((a,b)=>fullName(a).localeCompare(fullName(b),'az'))
+    .map(c=>`<option value="${c.id}"${f.collector===c.id?' selected':''}>${esc(fullName(c))}${personLeft(c)?' (işdən çıxıb)':''}</option>`).join('');
+  setContent(`
+    <div class="topbar">
+      <div><h1>Gündəlik ödənişlər</h1><div class="sub">Hər gün hər təhsilatçının qəbul etdiyi ödənişlər (geri qaytarma, endirim və ilkin ödəniş daxil deyil)</div></div>
+      <div style="display:flex;gap:8px;">
+        ${canExtra('export')?`<button class="btn btn-primary" id="export-btn" data-action="export-report" data-report="daily-payments" disabled>Excelə yüklə</button>`:''}
+        <button class="btn btn-ghost" data-action="nav" data-screen="reports">← Hesabatlar</button>
+      </div>
+    </div>
+    <div class="card" style="padding:16px 18px;margin-bottom:14px;">
+      <div class="filters">
+        ${periodFillHtml('gdfilter','from','to')}<div class="field"><label>Tarixdən</label><input type="date" data-gdfilter="from" value="${esc(f.from)}"></div>
+        <div class="field"><label>Tarixədək</label><input type="date" data-gdfilter="to" value="${esc(f.to)}"></div>
+        <div class="field"><label>Təhsilatçı</label><select data-gdfilter="collector"><option value="">Bütün işləyən təhsilatçılar</option>${opts}<option value="__none__"${f.collector==='__none__'?' selected':''}>Təyin olunmayıb</option></select></div>
+      </div>
+      ${reportFilterButtonsHtml('daily-payments','gd-reset')}
+    </div>
+    ${reportDirtyHtml('daily-payments')}
+    <div id="gd-body"></div>
+  `);
+  refreshGd();
+}
+
 /* ---- «Ay» seçimi (QAYDALAR 61): tarix intervalı olan hesabatlarda hesabat ayını seçəndə «dan/dək» xanaları doldurulur.
    Mövcud tarix xanaları olduğu kimi qalır (əl ilə dəyişmək olar); açıq ayın sonu — bu gün. Filtr dəyəri xanaların öz «change» hadisəsi ilə yenilənir. */
 function periodFillHtml(attr, fromKey, toKey){
@@ -5685,6 +5788,7 @@ function xlSheetXml(sh, isFirst){
   }
   out.push('</sheetData>');
   if(sh.filter && cols.length) out.push(`<autoFilter ref="A1:${xlColName(cols.length-1)}${nrows}"/>`);
+  if(sh.merges && sh.merges.length) out.push(`<mergeCells count="${sh.merges.length}">`+sh.merges.map(m=>`<mergeCell ref="${m}"/>`).join('')+'</mergeCells>');   // birləşdirilmiş xanalar (məs. «Gündəlik ödənişlər» başlığı)
   out.push('</worksheet>');
   return out.join('');
 }
@@ -5822,6 +5926,13 @@ const REPORT_EXPORTS={
         {name:'Detallı', columns:DP_DETAIL_COLUMNS, rows},
       ];
     },
+  },
+  'daily-payments':{
+    title:'Gündəlik ödənişlər (təhsilatçılar üzrə)', file:'Gundelik_odenisler',
+    rows:()=>gdResultRows(),
+    filters:()=>gdFilterDescription(),
+    totals:()=>{ const m=gdMatrix(); return [['Cəmi ödəniş',m.total],['Ödəniş sayı',m.count]]; },
+    sheets:()=>[gdSheet()],
   },
   'period-summary':{
     title:'Ayın yekunu', file:'Ayin_yekunu',
@@ -5961,6 +6072,7 @@ const REPORT_SEARCH={
   'risky-nofin':{filters:()=>rnFilters, applied:()=>rnR.applied, search:searchRiskyNofin},
   'debt-payments':{filters:()=>dpFilters, applied:()=>dpR.applied, search:searchDebtPayments},
   'period-summary':{filters:()=>psFilters, applied:()=>psR.applied, search:searchPeriodSummary},
+  'daily-payments':{filters:()=>gdFilters, applied:()=>gdR.applied, search:searchDailyPayments},
   'calls-overdue':{filters:()=>clOF, applied:()=>clR.overdue.applied, search:()=>clSearch('overdue')},
   'calls-history':{filters:()=>clHF, applied:()=>clR.history.applied, search:()=>clSearch('history')},
   'report-calls':{filters:()=>rcFilters, applied:()=>rcR.applied, search:searchCallsReport},
@@ -5988,7 +6100,7 @@ async function exportReport(key){
   await logExport(key, rows.length, filters);                       // 1) əvvəl log
   // Hesabat bir neçə vərəq elan edə bilər (sheets); elan etməyibsə bir vərəq — sütunlar ekrandakı elandan
   const defs=def.sheets?def.sheets(rows):[{name:def.title, columns:def.columns(), rows}];
-  const dataSheets=defs.map(sd=>({
+  const dataSheets=defs.map(sd=>sd.raw?{name:sd.name, widths:sd.raw.widths, rows:sd.raw.rows, merges:sd.raw.merges}:({
     name:sd.name, freeze:true, filter:sd.filter!==false,
     columns:sd.columns.map(c=>({label:c.xl, type:c.type, width:c.width})),
     rows:sd.rows.map(r=>sd.columns.map(c=>c.val(r))).concat(sd.extraRows||[]),
@@ -6271,7 +6383,7 @@ function renderHistory(){
 /* ============ SƏLAHİYYƏTLƏR EKRANI (yalnız admin) ============
    Hər istifadəçi üçün: ekran hüquqları (Baxış/Dəyişiklik/Silmə), ayrıca hüquqlar və hansı müqavilələri görə biləcəyi
    (satıcı / təhsilatçı / kurator əhatəsi). Yadda saxlama serverdə yoxlanılır və loga yazılır. */
-const UA_MAX={periods:2,dashboard:1,payments:2,'collector-mobile':2,'sales-mobile':2,'field-sales-review':2,'debt-inquiry':1,'report-overdue':1,'report-collections':1,'report-contracts':1,'report-debtor-sales':1,'report-monthly-plan':1,'report-debt-payments':1,'report-calls':1,'report-closing':1,'report-discounts':1,'report-sms':1,'report-collector-plan':1,'report-risky-nofin':1,'report-period-summary':1,'sms-bans':2,'sms-bulk':2,'reassign-collector':2,'reassign-curator':2,'sales-import':2}; // bu ekranlarda yuxarı səviyyə mənasızdır
+const UA_MAX={periods:2,dashboard:1,payments:2,'collector-mobile':2,'sales-mobile':2,'field-sales-review':2,'debt-inquiry':1,'report-overdue':1,'report-collections':1,'report-contracts':1,'report-debtor-sales':1,'report-monthly-plan':1,'report-debt-payments':1,'report-calls':1,'report-closing':1,'report-discounts':1,'report-sms':1,'report-collector-plan':1,'report-risky-nofin':1,'report-period-summary':1,'report-daily-payments':1,'sms-bans':2,'sms-bulk':2,'reassign-collector':2,'reassign-curator':2,'sales-import':2}; // bu ekranlarda yuxarı səviyyə mənasızdır
 const UA_LEVELS=[[1,'Baxış'],[2,'Dəyişiklik'],[3,'Silmə']];
 const UA_EXTRA_HINT={'fs-block-approve':'qadağa olan (məhkəmə/icra, 4-dən çox ödənilməmiş taksit) mobil satışı «Sahə satışlarının yoxlanması» ekranında rəhbərin razılığı ilə, səbəb yazaraq təsdiq etmək','sms-resend':'«SMS-lər» hesabatından göndərilməmiş SMS-i yenidən göndərmək','goods-return':'ödəniş ekranında "Mal qaytarılması" qeydi','court-notes':'müqavilədə məhkəmə qeydi əlavə etmək / silmək','export':'hesabatları Excelə yükləmək (hər export logda qalır)','payment-edit':'qeyd olunmuş ödənişin məbləğini/tarixini dəyişmək','payment-delete':'qeyd olunmuş ödənişi silmək','discount':'ödəniş ekranında endirim etmək və ya qalan borcu silmək (səbəb məcburi; pul sayılmır)','contract-status':'müqavilənin statusunu əllə dəyişmək (Normal, Gecikmə, Məhkəmə, İcra…); ödəniş zamanı avtomatik dəyişiklik bu hüquqdan asılı deyil'};
 const UA_SCOPE_TYPES=[['salespeople','Satıcılar'],['collectors','Təhsilatçılar'],['curators','Kuratorlar']];
@@ -6660,6 +6772,7 @@ document.addEventListener('click', async (e)=>{
   if(action==='lk-delete-value'){ await withButtonLoading(btn, ()=>deleteLookup('lookup_values', id)); return; }
   if(action==='dp-reset'){ resetDpFilters(); renderReportDebtPayments(); return; }
   if(action==='ps-reset'){ resetPsFilters(); renderReportPeriodSummary(); return; }
+  if(action==='gd-reset'){ resetGdFilters(); renderReportDailyPayments(); return; }
   if(action==='ps-tab'){ psR.tab=btn.dataset.tab; refreshPs(); return; }
   if(action==='ps-cmp-all'){ psCmpAll(btn.dataset.mode); return; }
   if(action==='dp-tab'){ dpR.tab=btn.dataset.tab==='detail'?'detail':'summary'; pageNum['report-debt-payments']=1;
@@ -6762,6 +6875,7 @@ document.addEventListener('change', (e)=>{
   if(t.id==='contracts-status-filter'){ contractStatusFilter=t.value; pageNum.contracts=1; const sv=document.getElementById('search-contracts'); renderContracts(sv?sv.value:''); return; }
   const ds=t.dataset||{};
   if(ds.periodFill!==undefined){ periodFillApply(t); return; }
+  if(ds.gdfilter){ gdFilters[ds.gdfilter]=t.value; updateReportDirty('daily-payments'); return; }
   if(ds.psfilter){ psFilters[ds.psfilter]=t.value; if(ds.psfilter==='pid' && !psFilters.cmp.includes(t.value)) psCmpSuggest(); updateReportDirty('period-summary'); return; }
   if(ds.psCmp!==undefined){ psCmpToggle(ds.psCmp, t.checked); return; }
   if(ds.cfilter){ collFilters[ds.cfilter]=t.value; updateReportDirty('collections'); return; }

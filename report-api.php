@@ -52,7 +52,8 @@ $REPORT_SCREENS = [
     'risky-nofin' => 'report-risky-nofin',   // Hesabat: FİN-siz riskli müştərilər (QAYDALAR 59)
     'collector-plan' => 'report-collector-plan',   // Hesabat: Təhsilatçılar üzrə plan (əvvəl «Təhsilatçı hesabatları» ekranının tabı idi)
     'dashboard' => 'dashboard',
-    'period-summary' => 'report-period-summary',   // Hesabat: Ayın yekunu + ayların müqayisəsi (QAYDALAR 61)   // İdarə paneli: bütün kartlar bir sorğuda (QAYDALAR 60) — müqavilə/müştəri siyahısı brauzerə yüklənmir
+    'period-summary' => 'report-period-summary',
+    'daily-payments' => 'report-daily-payments',   // Hesabat: Gündəlik ödənişlər (təhsilatçılar üzrə) — QAYDALAR 63   // Hesabat: Ayın yekunu + ayların müqayisəsi (QAYDALAR 61)   // İdarə paneli: bütün kartlar bir sorğuda (QAYDALAR 60) — müqavilə/müştəri siyahısı brauzerə yüklənmir
 ];
 
 $report = (string) ($_GET['report'] ?? '');
@@ -107,6 +108,68 @@ if ($report === 'dashboard') {
     $d = dash_summary($pdo, $ctx, $from, $to);
     report_timing_header($t0, $tm + $GLOBALS['DASH_TIMING']);
     echo json_encode(array_merge(['from' => $from, 'to' => $to], $d, ['snapshot' => $snapshot]), JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+    exit;
+}
+
+/* ---------- Gündəlik ödənişlər — təhsilatçılar üzrə (QAYDALAR 63) ----------
+   Sətir = gün (from..to, hamısı), sütun = təhsilatçı, xana = həmin gün QƏBUL ETDİYİ ödənişlərin cəmi
+   (Təhsilat hesabatının «Toplanmış»ı ilə eyni: geri qaytarma və endirim xaric; ilkin ödəniş daxil deyil). Əhatə — authz_payment_collector_scope.
+   Sütunlar: dövrdə işləyən təhsilatçılar (işə qəbul ≤ son, işdən çıxma boş və ya ≥ başlanğıc; əhatəli istifadəçidə — əhatədəki təhsilatçılar)
+   + dövrdə ödənişi olan digərləri («left») + «Təyin olunmayıb» (yalnız ödəniş varsa). collector = uuid | __none__ (boş = hamısı). */
+if ($report === 'daily-payments') {
+    $from = report_date_param('from');
+    $to = report_date_param('to');
+    if ($from > $to) { fail(400, 'Başlanğıc tarixi son tarixdən böyük ola bilməz.'); }
+    if ((strtotime($to) - strtotime($from)) > 366 * 86400) { fail(400, 'Dövr ən çox 1 il ola bilər.'); }
+    $sel = trim((string) ($_GET['collector'] ?? ''));
+    if ($sel !== '' && $sel !== '__none__' && !preg_match('/^[0-9a-fA-F-]{36}$/', $sel)) { fail(400, 'Təhsilatçı düzgün deyil'); }
+    [$sSql, $params] = authz_payment_collector_scope($ctx, 'p', 'dp');
+    $where = ["p.odemeTarixi >= :dfrom", "p.odemeTarixi <= :dto", $sSql,
+        "(p.emeliyyatNovu IS NULL OR p.emeliyyatNovu NOT IN ('Geri qaytarma', 'Endirim'))"];
+    $params[':dfrom'] = $from; $params[':dto'] = $to;
+    if ($sel === '__none__') { $where[] = "(p.collectorId IS NULL OR p.collectorId = '')"; }
+    elseif ($sel !== '') { $where[] = "p.collectorId = :dsel"; $params[':dsel'] = $sel; }
+    $st = $pdo->prepare("SELECT SUBSTR(p.odemeTarixi, 1, 10) AS d, COALESCE(p.collectorId, '') AS col, SUM(p.meblag) AS s, COUNT(*) AS n
+        FROM payments p WHERE " . implode(' AND ', $where) . " GROUP BY SUBSTR(p.odemeTarixi, 1, 10), COALESCE(p.collectorId, '')");
+    $st->execute($params);
+    $cells = []; $withPay = [];
+    foreach ($st->fetchAll() as $r) {
+        $cells[] = ['d' => (string) $r['d'], 'col' => (string) $r['col'], 'sum' => round((float) $r['s'], 2), 'n' => (int) $r['n']];
+        $withPay[(string) $r['col']] = true;
+    }
+    // Sütunlar
+    $cw = ["(iseQebulTarixi IS NULL OR iseQebulTarixi <= :wto)", "(isdenCixmaTarixi IS NULL OR isdenCixmaTarixi >= :wfrom)"];
+    $cpar = [':wto' => $to, ':wfrom' => $from];
+    if ($sel !== '') { $cw[] = '1=0'; }   // bir təhsilatçı seçilib — yalnız o (aşağıda)
+    elseif (authz_scoped($ctx)) {
+        $ids = !empty($ctx['collectorId']) ? [$ctx['collectorId']] : ($ctx['scope']['collectors'] ?? []);
+        if ($ids) { $ph = []; foreach (array_values($ids) as $i => $id) { $ph[] = ':wc' . $i; $cpar[':wc' . $i] = $id; } $cw[] = 'id IN (' . implode(',', $ph) . ')'; }
+        else { $cw[] = '1=0'; }
+    }
+    $working = [];
+    $cs = $pdo->prepare("SELECT id FROM collectors WHERE " . implode(' AND ', $cw));
+    $cs->execute($cpar);
+    foreach ($cs->fetchAll() as $r) { $working[(string) $r['id']] = true; }
+    $need = $working;
+    foreach ($withPay as $id => $_) { if ($id !== '') $need[$id] = true; }
+    if ($sel !== '' && $sel !== '__none__') { $need[$sel] = true; }
+    $cols = [];
+    if ($need) {
+        $ids = array_keys($need);
+        $ph = implode(',', array_fill(0, count($ids), '?'));
+        $ns = $pdo->prepare("SELECT id, soyad, ad, ataAdi, iseQebulTarixi, isdenCixmaTarixi FROM collectors WHERE id IN ($ph)");
+        $ns->execute($ids);
+        $found = [];
+        foreach ($ns->fetchAll() as $r) {
+            $found[(string) $r['id']] = true;
+            $cols[] = ['id' => (string) $r['id'], 'name' => audit_full_name($r), 'left' => !isset($working[(string) $r['id']]) && $sel === ''];
+        }
+        foreach ($ids as $id) { if (!isset($found[$id])) $cols[] = ['id' => $id, 'name' => '(silinib)', 'left' => true]; }
+        usort($cols, function ($a, $b) { return strcmp(mb_strtolower($a['name']), mb_strtolower($b['name'])); });
+    }
+    if (isset($withPay['']) || $sel === '__none__') { $cols[] = ['id' => '', 'name' => '', 'left' => false]; }
+    report_timing_header($t0, $tm);
+    echo json_encode(['from' => $from, 'to' => $to, 'cols' => $cols, 'cells' => $cells], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
     exit;
 }
 

@@ -415,3 +415,10 @@ Bu fayl brauzerdən açılmır (`.htaccess`). Yeni ekran/hesabat/skript əlavə 
    • (2026-12-16) Cari ay planında «Yığılıb» → «Ödənilib» (Detallı, Ümumiləşdirilmiş, xülasə, Excel; hesab dəyişməyib — dövrün ödənişləri, endirim/geri qaytarma xaric).
      «Təhsilatçılar üzrə plan»da «Yığılıb» qalır. Müqavilə axtarışında: «Qalıq borc» → «Müqavilə üzrə qalıq (bu günə)», «Qrafik borcu» → «Qrafik üzrə qalıq (bu günə)» (sütun, filtr, Excel, xülasə).
      Müqavilə axtarışında dövr yoxdur — qrafik qalığı BU GÜNƏ görədir («dövrün sonuna» yazılmır; istifadəçi təsdiqlədi).
+63. **Hesabat «Gündəlik ödənişlər» (təhsilatçılar üzrə)** (ekran `report-daily-payments`, öz hüququ — defolt 0; report-api `daily-payments`; brauzer `renderReportDailyPayments`, Excel `gdSheet`):
+   • Sətir = dövrün HƏR günü, sütun = təhsilatçı, xana = həmin gün QƏBUL ETDİYİ ödənişlər (`payments.collectorId`); «Yekun» (gün) və «Cəmi:» (təhsilatçı).
+     Məbləğ = Təhsilat hesabatının «Toplanmış»ı: geri qaytarma və endirim xaric, ilkin ödəniş daxil deyil. Əhatə — `authz_payment_collector_scope` (Təhsilat hesabatı ilə eyni, phpit [AT]).
+   • Sütunlar: dövrdə işləyən təhsilatçılar (işə qəbul ≤ son, işdən çıxma boş və ya ≥ başlanğıc; əhatəli istifadəçidə — əhatədəkilər), ödənişi olmayanlar boş sütunla;
+     dövrdə ödənişi olan, amma işləməyən — «işdən çıxıb» qeydi ilə (cəm itmir); «Təyin olunmayıb» — yalnız elə ödəniş varsa. Filtr: tarix (≤ 1 il), «Ay» seçimi, bir təhsilatçı / Təyin olunmayıb.
+   • Excel istifadəçinin nümunəsi formasında: başlıq sətri, birləşdirilmiş «Tarix» / «Təhsilatçı» / «Yekun», günlər real tarix, məbləğlər rəqəm, cəmlər hesablanmış rəqəm (düstur yox).
+     Excel yazıcısı indi birləşdirilmiş xanaları dəstəkləyir: vərəqdə `raw:{rows, widths, merges}` (exportReport) → `merges` (xlSheetXml).

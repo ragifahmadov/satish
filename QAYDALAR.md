@@ -412,3 +412,6 @@ Bu fayl brauzerdən açılmır (`.htaccess`). Yeni ekran/hesabat/skript əlavə 
    • Köhnə «Qalıq» sütunu → «Qrafik üzrə qalıq (dövrün sonuna)» — hesab dəyişməyib: plan − min(yığılıb, plan). Başqa hesabatlardakı «Qrafik borcu» BU GÜNƏ görədir — fərqli ola bilər.
    • Yeni sütun «Müqavilə qalığı (bu günə)» — Cari ay planında (Detallı, Ümumiləşdirilmiş, xülasə, Excel): xalis satış − ilkin − ödənişlər (endirim daxil), Müqavilə axtarışının «Cari borc»u ilə EYNİ (phpit [AS]).
      Server `mp_contract_plans` → `_debt`, cavabda `debt`. Keçmiş dövr seçilsə də bu günə görədir. «Təhsilatçılar üzrə plan»da yalnız ad dəyişib.
+   • (2026-12-16) Cari ay planında «Yığılıb» → «Ödənilib» (Detallı, Ümumiləşdirilmiş, xülasə, Excel; hesab dəyişməyib — dövrün ödənişləri, endirim/geri qaytarma xaric).
+     «Təhsilatçılar üzrə plan»da «Yığılıb» qalır. Müqavilə axtarışında: «Qalıq borc» → «Müqavilə üzrə qalıq (bu günə)», «Qrafik borcu» → «Qrafik üzrə qalıq (bu günə)» (sütun, filtr, Excel, xülasə).
+     Müqavilə axtarışında dövr yoxdur — qrafik qalığı BU GÜNƏ görədir («dövrün sonuna» yazılmır; istifadəçi təsdiqlədi).

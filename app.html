@@ -3136,8 +3136,8 @@ const CS_COLUMNS=[
   {th:'<th class="num">İlkin<br>ödəniş</th>', xl:'İlkin ödəniş', type:'money', width:14, td:r=>`<td class="num">${fmtMoney(r.ilkin)}</td>`, val:r=>r.ilkin},
   {th:'<th class="num">Müddət</th>', xl:'Müddət (ay)', type:'int', width:10, td:r=>`<td class="num">${r.muddet}</td>`, val:r=>r.muddet},
   {th:'<th class="num">Ödənilib</th>', xl:'Ödənilib', type:'money', width:14, td:r=>`<td class="num">${fmtMoney(r.paid)}</td>`, val:r=>r.paid},
-  {th:'<th class="num">Qalıq<br>borc</th>', xl:'Qalıq borc', type:'money', width:14, td:r=>`<td class="num"${r.debt>0.009?' style="color:var(--red);"':''}>${fmtMoney(r.debt)}</td>`, val:r=>r.debt},
-  {th:'<th class="num">Qrafik<br>borcu</th>', xl:'Qrafik borcu', type:'money', width:14, td:r=>`<td class="num">${fmtMoney(r.sched)}</td>`, val:r=>r.sched},
+  {th:'<th class="num" title="Müqavilənin bütün qalan borcu — bu günə">Müqavilə üzrə<br>qalıq<div class="muted" style="font-size:10.5px;font-weight:400;">bu günə</div></th>', xl:'Müqavilə üzrə qalıq (bu günə)', type:'money', width:17, td:r=>`<td class="num"${r.debt>0.009?' style="color:var(--red);"':''}>${fmtMoney(r.debt)}</td>`, val:r=>r.debt},
+  {th:'<th class="num" title="Qrafikə görə bu günə qədər ödənilməli olub ödənilməyən məbləğ">Qrafik üzrə<br>qalıq<div class="muted" style="font-size:10.5px;font-weight:400;">bu günə</div></th>', xl:'Qrafik üzrə qalıq (bu günə)', type:'money', width:17, td:r=>`<td class="num">${fmtMoney(r.sched)}</td>`, val:r=>r.sched},
   {th:'<th>Məhkəmə</th>', xl:'Məhkəməlik', type:'text', width:12, td:r=>`<td>${r.court?'<span class="tag tag-red">Məhkəməlik</span>':'<span class="muted">—</span>'}</td>`, val:r=>r.court?'Bəli':'Xeyr'},
 ];
 function csActionsHtml(r){
@@ -3161,8 +3161,8 @@ function csFilterDescription(f){
   add('Satış məbləği (min)',f.satisMin); add('Satış məbləği (maks)',f.satisMax);
   add('İlkin ödəniş (min)',f.ilkinMin); add('İlkin ödəniş (maks)',f.ilkinMax);
   add('Müddət (min)',f.muddetMin); add('Müddət (maks)',f.muddetMax);
-  add('Qalıq borc (min)',f.borcMin); add('Qalıq borc (maks)',f.borcMax);
-  add('Qrafik borcu (min)',f.qrafikMin); add('Qrafik borcu (maks)',f.qrafikMax);
+  add('Müqavilə üzrə qalıq, bu günə (min)',f.borcMin); add('Müqavilə üzrə qalıq, bu günə (maks)',f.borcMax);
+  add('Qrafik üzrə qalıq, bu günə (min)',f.qrafikMin); add('Qrafik üzrə qalıq, bu günə (maks)',f.qrafikMax);
   add('Qeyd',f.qeyd);
   if(f.mehkeme==='1') add('Məhkəməlik','Bəli (yalnız məhkəmə qeydi olanlar)');
   return out;
@@ -3200,7 +3200,7 @@ function refreshCs(){
   }
   const rows=cs.rows, t=csTotals(rows);
   const {pageRows, totalPages, total}=paginateArr(rows,'report-contracts',CS_PAGE_SIZE);
-  sumEl.innerHTML=`<strong>${t.n}</strong> müqavilə &nbsp;·&nbsp; Satış: <strong>${fmtMoney(t.sale)}</strong> &nbsp;·&nbsp; Ödənilib: <strong>${fmtMoney(t.paid)}</strong> &nbsp;·&nbsp; Qalıq borc: <strong>${fmtMoney(t.debt)}</strong>`;
+  sumEl.innerHTML=`<strong>${t.n}</strong> müqavilə &nbsp;·&nbsp; Satış: <strong>${fmtMoney(t.sale)}</strong> &nbsp;·&nbsp; Ödənilib: <strong>${fmtMoney(t.paid)}</strong> &nbsp;·&nbsp; Müqavilə üzrə qalıq (bu günə): <strong>${fmtMoney(t.debt)}</strong>`;
   tbody.innerHTML=pageRows.length?pageRows.map(r=>`<tr>${CS_COLUMNS.map(c=>c.td(r)).join('')}${csHasActions()?`<td style="white-space:nowrap;">${csActionsHtml(r)}</td>`:''}</tr>`).join('')
     :`<tr><td colspan="${ncol}" class="empty" style="padding:40px;">Nəticə tapılmadı</td></tr>`;
   pg.innerHTML=paginationHtml('report-contracts',totalPages,total);
@@ -3245,10 +3245,10 @@ function renderReportContracts(){
         ${inp('ilkinMax','İlkin ödəniş (maks)','number')}
         ${inp('muddetMin','Müddət, ay (min)','number')}
         ${inp('muddetMax','Müddət, ay (maks)','number')}
-        ${inp('borcMin','Qalıq borc (min)','number')}
-        ${inp('borcMax','Qalıq borc (maks)','number')}
-        ${inp('qrafikMin','Qrafik borcu (min)','number')}
-        ${inp('qrafikMax','Qrafik borcu (maks)','number')}
+        ${inp('borcMin','Müqavilə üzrə qalıq (min)','number')}
+        ${inp('borcMax','Müqavilə üzrə qalıq (maks)','number')}
+        ${inp('qrafikMin','Qrafik üzrə qalıq (min)','number')}
+        ${inp('qrafikMax','Qrafik üzrə qalıq (maks)','number')}
         ${inp('qeyd','Qeyd','text')}
         <div class="field"><label style="visibility:hidden;">.</label><label class="check"><input type="checkbox" data-csfilter="mehkeme" value="1"${f.mehkeme==='1'?' checked':''}> Məhkəməlik</label></div>
       </div>
@@ -3673,7 +3673,7 @@ const MP_SUMMARY_COLUMNS=[
   {th:'<th class="num">Keçmiş<br>gecikmə</th>', xl:'Keçmiş gecikmə', type:'money', width:16, td:r=>`<td class="num">${fmtMoney(r.arrears)}</td>`, val:r=>r.arrears},
   {th:'<th class="num">Dövrün<br>taksiti</th>', xl:'Dövrün taksiti', type:'money', width:16, td:r=>`<td class="num">${fmtMoney(r.cur)}</td>`, val:r=>r.cur},
   {th:'<th class="num">Plan</th>', xl:'Plan', type:'money', width:16, td:r=>`<td class="num"><strong>${fmtMoney(r.plan)}</strong></td>`, val:r=>r.plan},
-  {th:'<th class="num">Yığılıb</th>', xl:'Yığılıb', type:'money', width:16, td:r=>`<td class="num">${fmtMoney(r.coll)}</td>`, val:r=>r.coll},
+  {th:'<th class="num" title="Dövr ərzində daxil olan ödənişlər (endirim və geri qaytarma xaric)">Ödənilib</th>', xl:'Ödənilib', type:'money', width:16, td:r=>`<td class="num">${fmtMoney(r.coll)}</td>`, val:r=>r.coll},
   {th:'<th class="num" title="Planın hələ yığılmamış hissəsi — qrafik üzrə, dövrün sonuna">Qrafik üzrə<br>qalıq<div class="muted" style="font-size:10.5px;font-weight:400;">dövrün sonuna</div></th>', xl:'Qrafik üzrə qalıq (dövrün sonuna)', type:'money', width:18, td:r=>`<td class="num"${r.rest>0.009?' style="color:var(--red);"':''}>${fmtMoney(r.rest)}</td>`, val:r=>r.rest},
   {th:'<th class="num" title="Müqavilələrin bütün qalan borcu — bu günə">Müqavilə<br>qalığı<div class="muted" style="font-size:10.5px;font-weight:400;">bu günə</div></th>', xl:'Müqavilə qalığı (bu günə)', type:'money', width:18, td:r=>`<td class="num">${fmtMoney(r.debt)}</td>`, val:r=>r.debt},
   {th:'<th class="num">İcra %</th>', xl:'İcra %', type:'money', width:10, td:r=>mpPctTd(r.pct), val:r=>r.pct},
@@ -3695,7 +3695,7 @@ const MP_DETAIL_COLUMNS=[
   {th:'<th class="num">Dövrün<br>taksiti</th>', xl:'Dövrün taksiti', type:'money', width:15, td:r=>`<td class="num">${fmtMoney(r.cur)}</td>`, val:r=>r.cur},
   {th:'<th class="num">Plan</th>', xl:'Plan', type:'money', width:15, td:r=>`<td class="num"><strong>${fmtMoney(r.plan)}</strong>${r.why?`<div class="muted mp-why" style="font-size:11px;white-space:nowrap;font-family:inherit;">${esc(r.why)}</div>`:''}</td>`, val:r=>r.plan},
   {th:'<th>Planın qeydi</th>', xl:'Planın qeydi', type:'text', width:22, td:null, val:r=>r.why||''},   // ekranda Plan xanasının içindədir
-  {th:'<th class="num">Yığılıb</th>', xl:'Yığılıb', type:'money', width:15, td:r=>`<td class="num">${fmtMoney(r.coll)}</td>`, val:r=>r.coll},
+  {th:'<th class="num" title="Dövr ərzində daxil olan ödənişlər (endirim və geri qaytarma xaric)">Ödənilib</th>', xl:'Ödənilib', type:'money', width:15, td:r=>`<td class="num">${fmtMoney(r.coll)}</td>`, val:r=>r.coll},
   {th:'<th class="num" title="Planın hələ yığılmamış hissəsi — qrafik üzrə, dövrün sonuna">Qrafik üzrə<br>qalıq<div class="muted" style="font-size:10.5px;font-weight:400;">dövrün sonuna</div></th>', xl:'Qrafik üzrə qalıq (dövrün sonuna)', type:'money', width:17, td:r=>`<td class="num"${r.rest>0.009?' style="color:var(--red);"':''}>${fmtMoney(r.rest)}</td>`, val:r=>r.rest},
   {th:'<th class="num" title="Müqavilənin bütün qalan borcu — bu günə (Müqavilə axtarışındakı «Cari borc» ilə eyni)">Müqavilə<br>qalığı<div class="muted" style="font-size:10.5px;font-weight:400;">bu günə</div></th>', xl:'Müqavilə qalığı (bu günə)', type:'money', width:17, td:r=>`<td class="num">${fmtMoney(r.debt)}</td>`, val:r=>r.debt},
   {th:'<th>Son<br>ödəniş</th>', xl:'Son ödəniş', type:'date', width:13, td:r=>`<td>${r.lastPay?fmtDate(r.lastPay):'—'}</td>`, val:r=>r.lastPay||null},
@@ -3739,7 +3739,7 @@ function refreshMp(){
   if(!mpR.applied){ sumEl.innerHTML=''; box.innerHTML=`<div class="card muted" style="padding:40px;text-align:center;">${REPORT_PROMPT}</div>`; return; }
   if(mpR.loading){ sumEl.innerHTML=''; box.innerHTML=`<div class="card muted" style="padding:40px;text-align:center;">Hesablanır…</div>`; return; }
   const t=mpTotals(rows);
-  sumEl.innerHTML=`<span id="mp-period">${esc(mpR.period?planPeriodText(mpR.period):mpMonthLabel(mpR.month))}</span> &nbsp;·&nbsp; <strong>${t.cnt}</strong> müqavilə &nbsp;·&nbsp; Plan: <strong>${fmtMoney(t.plan)}</strong> (keçmiş gecikmə ${fmtMoney(t.arrears)} + dövrün taksiti ${fmtMoney(t.cur)}) &nbsp;·&nbsp; Yığılıb: <strong>${fmtMoney(t.coll)}</strong> &nbsp;·&nbsp; Qrafik üzrə qalıq: <strong>${fmtMoney(t.rest)}</strong> &nbsp;·&nbsp; Müqavilə qalığı (bu günə): <strong>${fmtMoney(t.debt)}</strong>${mpNoPct()?' &nbsp;·&nbsp; <span class="muted">yalnız ödəniş edilənlər — İcra % göstərilmir</span>':` &nbsp;·&nbsp; İcra: <strong>${t.pct==null?'—':String(t.pct).replace('.',',')+'%'}</strong>`}`;
+  sumEl.innerHTML=`<span id="mp-period">${esc(mpR.period?planPeriodText(mpR.period):mpMonthLabel(mpR.month))}</span> &nbsp;·&nbsp; <strong>${t.cnt}</strong> müqavilə &nbsp;·&nbsp; Plan: <strong>${fmtMoney(t.plan)}</strong> (keçmiş gecikmə ${fmtMoney(t.arrears)} + dövrün taksiti ${fmtMoney(t.cur)}) &nbsp;·&nbsp; Ödənilib: <strong>${fmtMoney(t.coll)}</strong> &nbsp;·&nbsp; Qrafik üzrə qalıq: <strong>${fmtMoney(t.rest)}</strong> &nbsp;·&nbsp; Müqavilə qalığı (bu günə): <strong>${fmtMoney(t.debt)}</strong>${mpNoPct()?' &nbsp;·&nbsp; <span class="muted">yalnız ödəniş edilənlər — İcra % göstərilmir</span>':` &nbsp;·&nbsp; İcra: <strong>${t.pct==null?'—':String(t.pct).replace('.',',')+'%'}</strong>`}`;
   if(mpR.tab==='summary'){
     const sum=mpSummaryRows(rows), SC=mpSummaryColumns();
     const body=sum.length
@@ -5919,7 +5919,7 @@ const REPORT_EXPORTS={
     title:'Cari ay təhsilat planı', file:'Cari_ay_tehsilat_plani',
     rows:()=>mpResultRows(),
     filters:()=>mpFilterDescription(),
-    totals:(rows)=>{ const t=mpTotals(rows); return [['Keçmiş gecikmə',t.arrears],['Dövrün taksiti',t.cur],['Plan',t.plan],['Yığılıb',t.coll],['Qrafik üzrə qalıq (dövrün sonuna)',t.rest],['Müqavilə qalığı (bu günə)',t.debt]].concat(mpNoPct()?[]:[['İcra %',t.pct==null?0:t.pct]]); },
+    totals:(rows)=>{ const t=mpTotals(rows); return [['Keçmiş gecikmə',t.arrears],['Dövrün taksiti',t.cur],['Plan',t.plan],['Ödənilib',t.coll],['Qrafik üzrə qalıq (dövrün sonuna)',t.rest],['Müqavilə qalığı (bu günə)',t.debt]].concat(mpNoPct()?[]:[['İcra %',t.pct==null?0:t.pct]]); },
     sheets:(rows)=>{
       const sum=mpSummaryRows(rows), t=mpTotals(rows);
       return [

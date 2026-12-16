@@ -364,7 +364,7 @@ const SCREENS=[
     {id:'reassign-curator',label:'Kurator dəyişikliyi',icon:'reassign'}]},
   {group:'reports',id:'reports',label:'Hesabatlar',icon:'reports',children:[
     {id:'report-overdue',label:'Gecikmiş müqavilələr'},{id:'report-collections',label:'Təhsilat hesabatı'},{id:'report-contracts',label:'Müqavilə axtarışı'},
-    {id:'report-debtor-sales',label:'Borclu müştərilərə satışlar'},{id:'report-monthly-plan',label:'Cari ay təhsilat planı'},{id:'report-debt-payments',label:'Borc ödənişləri'},{id:'report-calls',label:'Zənglər'},{id:'report-closing',label:'Bağlanan müqavilələr'},{id:'report-discounts',label:'Endirimlər'},{id:'report-sms',label:'SMS-lər'},{id:'report-collector-plan',label:'Təhsilatçılar üzrə plan'},{id:'report-risky-nofin',label:'FİN-siz riskli müştərilər'},{id:'report-period-summary',label:'Ayın yekunu'},{id:'report-daily-payments',label:'Gündəlik ödənişlər'}]},
+    {id:'report-debtor-sales',label:'Borclu müştərilərə satışlar'},{id:'report-monthly-plan',label:'Cari ay təhsilat planı'},{id:'report-debt-payments',label:'Borc ödənişləri'},{id:'report-calls',label:'Zənglər'},{id:'report-closing',label:'Bağlanan müqavilələr'},{id:'report-discounts',label:'Endirimlər'},{id:'report-sms',label:'SMS-lər'},{id:'report-collector-plan',label:'Təhsilatçılar üzrə plan'},{id:'report-risky-nofin',label:'FİN-siz riskli müştərilər'},{id:'report-period-summary',label:'Ayın yekunu'},{id:'report-daily-payments',label:'Gündəlik / aylıq ödənişlər'}]},
   {group:'catalog',label:'Məlumat kitabçası',icon:'sales',children:[
     {id:'salespeople',label:'Satıcılar',icon:'sales'},
     {id:'collectors',label:'Təhsilatçılar',icon:'collector'},
@@ -2545,8 +2545,8 @@ function renderReports(){
         <div class="muted" style="font-size:13px;line-height:1.5;">FİN-i boş olan, məhkəmə/icra statusunda və ya 4-dən çox taksiti ödənilməmiş müqaviləsi olan müştərilər — FİN-i kartda doldurmaq üçün</div>
       </div>`:''}
       ${can('report-daily-payments',1)?`<div class="card" data-action="nav" data-screen="report-daily-payments" style="padding:18px 20px;cursor:pointer;">
-        <div style="font-weight:600;font-size:15px;margin-bottom:6px;">Gündəlik ödənişlər</div>
-        <div class="muted" style="font-size:13px;line-height:1.5;">Günlər × təhsilatçılar: hər gün hər təhsilatçının qəbul etdiyi ödənişlər, yekun və cəmi</div>
+        <div style="font-weight:600;font-size:15px;margin-bottom:6px;">Gündəlik / aylıq ödənişlər</div>
+        <div class="muted" style="font-size:13px;line-height:1.5;">Günlər və ya aylar (təqvim / hesabat ayı) × təhsilatçılar: qəbul edilən ödənişlər, yekun və cəmi</div>
       </div>`:''}
       ${can('report-period-summary',1)?`<div class="card" data-action="nav" data-screen="report-period-summary" style="padding:18px 20px;cursor:pointer;">
         <div style="font-weight:600;font-size:15px;margin-bottom:6px;">Ayın yekunu</div>
@@ -4540,7 +4540,14 @@ function renderReportDebtPayments(){
    (Təhsilat hesabatının «Toplanmış»ı: geri qaytarma/endirim xaric, ilkin ödəniş yoxdur). Serverdən; «Axtar» qaydası; Excel nümunə faylın formasında. */
 let gdFilters={};
 let gdR={applied:null, data:null, loading:false, err:'', req:0};
-function resetGdFilters(){ const t=bakuDateIso(); gdFilters={from:t.slice(0,8)+'01', to:t, collector:''}; }
+function resetGdFilters(){
+  const t=bakuDateIso(), pl=(periodsData.periods||[]);
+  gdFilters={group:'day', from:t.slice(0,8)+'01', to:t, collector:'', mfrom:t.slice(0,4)+'-01', mto:t.slice(0,4)+'-12',
+    pfrom:pl.length?pl[Math.max(0,pl.length-12)].id:'', pto:pl.length?pl[pl.length-1].id:''};
+}
+const gdIsMonth=()=>{ const g=(gdR.data&&gdR.data.group)||(gdR.applied&&gdR.applied.group)||gdFilters.group; return g==='cal'||g==='per'; };
+function gdMonthCount(a,b){ return (Number(b.slice(0,4))-Number(a.slice(0,4)))*12+Number(b.slice(5,7))-Number(a.slice(5,7))+1; }
+function gdBucketLabel(b, group){ return group==='cal'?MP_MONTHS[Number(b.key.slice(5,7))-1]+' '+b.key.slice(0,4):`${b.label} (${fmtDate(b.from).slice(0,5)}–${fmtDate(b.to).slice(0,5)}${b.open?', bu günə':''})`; }
 resetGdFilters();
 function gdDays(from,to){ const out=[]; let d=new Date(from+'T00:00:00Z'); const e=new Date(to+'T00:00:00Z'); while(d<=e && out.length<400){ out.push(d.toISOString().slice(0,10)); d=new Date(d.getTime()+864e5); } return out; }
 function gdColName(c){ return c.id?(c.name+(c.left?' (işdən çıxıb)':'')):'Təyin olunmayıb'; }
@@ -4548,12 +4555,22 @@ function gdMatrix(){
   const d=gdR.data; if(!d) return {days:[], cols:[], cell:{}, rowSum:{}, colSum:{}, total:0, count:0};
   const cell={}, rowSum={}, colSum={}; let total=0, count=0;
   for(const c of d.cells){ (cell[c.d]=cell[c.d]||{})[c.col]=c.sum; rowSum[c.d]=(rowSum[c.d]||0)+c.sum; colSum[c.col]=(colSum[c.col]||0)+c.sum; total+=c.sum; count+=c.n; }
-  return {days:gdDays(d.from,d.to), cols:d.cols, cell, rowSum, colSum, total, count};
+  const days=d.buckets?d.buckets.map(b=>b.key):gdDays(d.from,d.to);
+  const label={}; if(d.buckets) d.buckets.forEach(b=>{ label[b.key]=gdBucketLabel(b,d.group); });
+  return {days, label, group:d.group||'day', cols:d.cols, cell, rowSum, colSum, total, count};
 }
 function gdResultRows(){ return (gdR.applied && gdR.data && !gdR.loading && !gdR.err)?gdMatrix().days:[]; }
-function gdTitle(){ const d=gdR.data; return `${fmtDate(d.from)}-${fmtDate(d.to)}-cı il tarixlərində gündəlik ödənişlər (manatla)`; }
+function gdTitle(){
+  const d=gdR.data;
+  if(d.group==='cal'){ const a=d.buckets[0].key, b=d.buckets[d.buckets.length-1].key, nm=k=>MP_MONTHS[Number(k.slice(5,7))-1]+' '+k.slice(0,4); return `${nm(a)}-${nm(b)}-cı il tarixlərində aylıq ödənişlər (manatla)`; }
+  if(d.group==='per') return `${d.buckets[0].label} – ${d.buckets[d.buckets.length-1].label} hesabat aylarında ödənişlər (${fmtDate(d.from)}-${fmtDate(d.to)}, manatla)`;
+  return `${fmtDate(d.from)}-${fmtDate(d.to)}-cı il tarixlərində gündəlik ödənişlər (manatla)`;
+}
 function gdFilterDescription(){
-  const f=gdR.applied||gdFilters, out=[{l:'Tarixdən',v:fmtDate(f.from)},{l:'Tarixədək',v:fmtDate(f.to)}];
+  const f=gdR.applied||gdFilters, pl=periodsData.periods||[], pn=id=>(pl.find(p=>p.id===id)||{}).ad||id, mn=k=>k?MP_MONTHS[Number(k.slice(5,7))-1]+' '+k.slice(0,4):'';
+  const out=f.group==='cal'?[{l:'Bölgü',v:'Təqvim ayı'},{l:'Ayından',v:mn(f.mfrom)},{l:'Ayınadək',v:mn(f.mto)}]
+    :f.group==='per'?[{l:'Bölgü',v:'Hesabat ayı'},{l:'Ayından',v:pn(f.pfrom)},{l:'Ayınadək',v:pn(f.pto)}]
+    :[{l:'Bölgü',v:'Gün'},{l:'Tarixdən',v:fmtDate(f.from)},{l:'Tarixədək',v:fmtDate(f.to)}];
   if(f.collector) out.push({l:'Təhsilatçı',v:f.collector==='__none__'?'Təyin olunmayıb':collCollectorName(f.collector)});
   return out;
 }
@@ -4565,21 +4582,36 @@ function gdSheet(){
   rows.push([H('')].concat(m.cols.map(c=>H(gdColName(c)))).concat([H('')]));
   for(const day of m.days){
     const r=m.cell[day]||{};
-    rows.push([{v:day,t:'date'}].concat(m.cols.map(c=>r[c.id]!=null?{v:r[c.id],t:'money'}:'')).concat([m.rowSum[day]!=null?{v:m.rowSum[day],t:'money'}:'']));
+    rows.push([m.group==='day'?{v:day,t:'date'}:m.label[day]].concat(m.cols.map(c=>r[c.id]!=null?{v:r[c.id],t:'money'}:'')).concat([m.rowSum[day]!=null?{v:m.rowSum[day],t:'money'}:'']));
   }
   rows.push([{v:'Cəmi:',s:5}].concat(m.cols.map(c=>({v:m.colSum[c.id]||0,t:'money'}))).concat([{v:m.total,t:'money'}]));
   const merges=['A1:'+last+'1','A3:A4',xlColName(n+1)+'3:'+xlColName(n+1)+'4'];
   if(n>1) merges.push('B3:'+xlColName(n)+'3');
-  return {name:'Gündəlik ödənişlər', raw:{rows, merges, widths:[13].concat(m.cols.map(()=>16)).concat([16])}};
+  return {name:m.group==='day'?'Gündəlik ödənişlər':'Aylıq ödənişlər', raw:{rows, merges, widths:[m.group==='day'?13:(m.group==='cal'?16:30)].concat(m.cols.map(()=>16)).concat([16])}};
 }
 async function searchDailyPayments(){
-  const f=gdFilters;
-  if(!f.from || !f.to){ gdR.err='Tarix intervalını seçin.'; gdR.applied=null; refreshGd(); return; }
-  if(f.from>f.to){ gdR.err='Başlanğıc tarixi son tarixdən böyük ola bilməz.'; gdR.applied=null; refreshGd(); return; }
+  const f=gdFilters, bad=msg=>{ gdR.err=msg; gdR.applied=null; refreshGd(); };
+  let qs;
+  if(f.group==='cal'){
+    if(!/^\d{4}-\d{2}$/.test(f.mfrom||'') || !/^\d{4}-\d{2}$/.test(f.mto||'')) return bad('Ayları seçin.');
+    if(f.mfrom>f.mto) return bad('Başlanğıc ayı son aydan böyük ola bilməz.');
+    if(gdMonthCount(f.mfrom,f.mto)>12) return bad('Ən çox 12 ay seçilə bilər.');
+    qs='group=cal&mfrom='+f.mfrom+'&mto='+f.mto;
+  }else if(f.group==='per'){
+    const pl=periodsData.periods||[], a=pl.findIndex(p=>p.id===f.pfrom), b=pl.findIndex(p=>p.id===f.pto);
+    if(a<0 || b<0) return bad('Hesabat aylarını seçin.');
+    if(a>b) return bad('Başlanğıc ayı son aydan sonra ola bilməz.');
+    if(b-a>=12) return bad('Ən çox 12 hesabat ayı seçilə bilər.');
+    qs='group=per&pfrom='+encodeURIComponent(f.pfrom)+'&pto='+encodeURIComponent(f.pto);
+  }else{
+    if(!f.from || !f.to) return bad('Tarix intervalını seçin.');
+    if(f.from>f.to) return bad('Başlanğıc tarixi son tarixdən böyük ola bilməz.');
+    qs='group=day&from='+f.from+'&to='+f.to;
+  }
   gdR.applied=Object.assign({},f);
   const my=++gdR.req; gdR.loading=true; gdR.err=''; refreshGd();
   try{
-    const r=await fetch('report-api.php?report=daily-payments&from='+f.from+'&to='+f.to+(f.collector?'&collector='+encodeURIComponent(f.collector):''));
+    const r=await fetch('report-api.php?report=daily-payments&'+qs+(f.collector?'&collector='+encodeURIComponent(f.collector):''));
     if(!r.ok) throw new Error(await readErr(r,'Server cavabı: '+r.status));
     const j=await r.json();
     if(my!==gdR.req) return;
@@ -4600,19 +4632,22 @@ function refreshGd(){
   box.innerHTML=`<div style="font-weight:600;margin:0 2px 10px;">${esc(gdTitle())}</div>
     <div class="muted" style="font-size:13px;margin:0 2px 10px;"><strong>${m.cols.length}</strong> təhsilatçı &nbsp;·&nbsp; <strong>${m.count}</strong> ödəniş &nbsp;·&nbsp; Cəmi: <strong>${fmtMoney(m.total)}</strong></div>
     <div class="card"><div class="table-scroll rep-frame"><table class="table-compact" id="gd-table">
-    <thead><tr><th rowspan="2" style="vertical-align:bottom;">Tarix</th>${m.cols.length?`<th colspan="${m.cols.length}" style="text-align:center;">Təhsilatçı</th>`:''}<th rowspan="2" class="num" style="vertical-align:bottom;">Yekun</th></tr>
+    <thead><tr><th rowspan="2" style="vertical-align:bottom;">${m.group==='day'?'Tarix':'Ay'}</th>${m.cols.length?`<th colspan="${m.cols.length}" style="text-align:center;">Təhsilatçı</th>`:''}<th rowspan="2" class="num" style="vertical-align:bottom;">Yekun</th></tr>
       <tr>${m.cols.map(c=>`<th class="num" style="white-space:normal;min-width:110px;">${c.id?esc(c.name):'<span class="muted">Təyin olunmayıb</span>'}${c.left?'<div class="muted" style="font-size:10.5px;font-weight:400;">işdən çıxıb</div>':''}</th>`).join('')}</tr></thead>
-    <tbody>${m.days.map(day=>{ const r=m.cell[day]||{}; return `<tr><td style="white-space:nowrap;">${fmtDate(day)}</td>${m.cols.map(c=>`<td class="num">${money(r[c.id])}</td>`).join('')}<td class="num"><strong>${money(m.rowSum[day])}</strong></td></tr>`; }).join('')}
+    <tbody>${m.days.map(day=>{ const r=m.cell[day]||{}; return `<tr><td style="white-space:nowrap;">${m.group==='day'?fmtDate(day):esc(m.label[day])}</td>${m.cols.map(c=>`<td class="num">${money(r[c.id])}</td>`).join('')}<td class="num"><strong>${money(m.rowSum[day])}</strong></td></tr>`; }).join('')}
       <tr class="total-row"><td>Cəmi:</td>${m.cols.map(c=>`<td class="num">${fmtMoney(m.colSum[c.id]||0)}</td>`).join('')}<td class="num">${fmtMoney(m.total)}</td></tr></tbody></table></div></div>`;
 }
 function renderReportDailyPayments(){
   gdR.applied=null; gdR.data=null; gdR.err=''; gdR.loading=false; gdR.req++;
+  const pl=periodsData.periods||[];
+  if(!gdFilters.group) resetGdFilters();
+  if(pl.length && !pl.some(p=>p.id===gdFilters.pfrom)){ gdFilters.pfrom=pl[Math.max(0,pl.length-12)].id; gdFilters.pto=pl[pl.length-1].id; }
   const f=gdFilters;
   const opts=state.collectors.slice().sort((a,b)=>fullName(a).localeCompare(fullName(b),'az'))
     .map(c=>`<option value="${c.id}"${f.collector===c.id?' selected':''}>${esc(fullName(c))}${personLeft(c)?' (işdən çıxıb)':''}</option>`).join('');
   setContent(`
     <div class="topbar">
-      <div><h1>Gündəlik ödənişlər</h1><div class="sub">Hər gün hər təhsilatçının qəbul etdiyi ödənişlər (geri qaytarma, endirim və ilkin ödəniş daxil deyil)</div></div>
+      <div><h1>Gündəlik / aylıq ödənişlər</h1><div class="sub">Hər gün və ya ay hər təhsilatçının qəbul etdiyi ödənişlər (geri qaytarma, endirim və ilkin ödəniş daxil deyil)</div></div>
       <div style="display:flex;gap:8px;">
         ${canExtra('export')?`<button class="btn btn-primary" id="export-btn" data-action="export-report" data-report="daily-payments" disabled>Excelə yüklə</button>`:''}
         <button class="btn btn-ghost" data-action="nav" data-screen="reports">← Hesabatlar</button>
@@ -4620,8 +4655,14 @@ function renderReportDailyPayments(){
     </div>
     <div class="card" style="padding:16px 18px;margin-bottom:14px;">
       <div class="filters">
-        ${periodFillHtml('gdfilter','from','to')}<div class="field"><label>Tarixdən</label><input type="date" data-gdfilter="from" value="${esc(f.from)}"></div>
-        <div class="field"><label>Tarixədək</label><input type="date" data-gdfilter="to" value="${esc(f.to)}"></div>
+        <div class="field"><label>Bölgü</label><select data-gdfilter="group">${[['day','Gün'],['cal','Təqvim ayı'],['per','Hesabat ayı']].map(([v,l])=>`<option value="${v}"${f.group===v?' selected':''}>${l}</option>`).join('')}</select></div>
+        ${f.group==='cal'?`<div class="field"><label>Ayından</label><input type="month" data-gdfilter="mfrom" value="${esc(f.mfrom)}"></div>
+        <div class="field"><label>Ayınadək</label><input type="month" data-gdfilter="mto" value="${esc(f.mto)}"></div>`
+        :f.group==='per'?(pl.length?`<div class="field"><label>Ayından</label><select data-gdfilter="pfrom">${pl.map(p=>`<option value="${esc(p.id)}"${p.id===f.pfrom?' selected':''}>${esc(p.ad)}</option>`).join('')}</select></div>
+        <div class="field"><label>Ayınadək</label><select data-gdfilter="pto">${pl.map(p=>`<option value="${esc(p.id)}"${p.id===f.pto?' selected':''}>${esc(p.ad)}${p.status==='acik'?' (cari)':''}</option>`).join('')}</select></div>`
+          :`<div class="field" style="align-self:end;"><span class="muted">Hesabat ayları hələ yaradılmayıb.</span></div>`)
+        :`${periodFillHtml('gdfilter','from','to')}<div class="field"><label>Tarixdən</label><input type="date" data-gdfilter="from" value="${esc(f.from)}"></div>
+        <div class="field"><label>Tarixədək</label><input type="date" data-gdfilter="to" value="${esc(f.to)}"></div>`}
         <div class="field"><label>Təhsilatçı</label><select data-gdfilter="collector"><option value="">Bütün işləyən təhsilatçılar</option>${opts}<option value="__none__"${f.collector==='__none__'?' selected':''}>Təyin olunmayıb</option></select></div>
       </div>
       ${reportFilterButtonsHtml('daily-payments','gd-reset')}
@@ -5928,7 +5969,8 @@ const REPORT_EXPORTS={
     },
   },
   'daily-payments':{
-    title:'Gündəlik ödənişlər (təhsilatçılar üzrə)', file:'Gundelik_odenisler',
+    get title(){ return gdIsMonth()?'Aylıq ödənişlər (təhsilatçılar üzrə)':'Gündəlik ödənişlər (təhsilatçılar üzrə)'; },
+    get file(){ return gdIsMonth()?'Ayliq_odenisler':'Gundelik_odenisler'; },
     rows:()=>gdResultRows(),
     filters:()=>gdFilterDescription(),
     totals:()=>{ const m=gdMatrix(); return [['Cəmi ödəniş',m.total],['Ödəniş sayı',m.count]]; },
@@ -6875,7 +6917,7 @@ document.addEventListener('change', (e)=>{
   if(t.id==='contracts-status-filter'){ contractStatusFilter=t.value; pageNum.contracts=1; const sv=document.getElementById('search-contracts'); renderContracts(sv?sv.value:''); return; }
   const ds=t.dataset||{};
   if(ds.periodFill!==undefined){ periodFillApply(t); return; }
-  if(ds.gdfilter){ gdFilters[ds.gdfilter]=t.value; updateReportDirty('daily-payments'); return; }
+  if(ds.gdfilter){ gdFilters[ds.gdfilter]=t.value; if(ds.gdfilter==='group'){ renderReportDailyPayments(); return; } updateReportDirty('daily-payments'); return; }
   if(ds.psfilter){ psFilters[ds.psfilter]=t.value; if(ds.psfilter==='pid' && !psFilters.cmp.includes(t.value)) psCmpSuggest(); updateReportDirty('period-summary'); return; }
   if(ds.psCmp!==undefined){ psCmpToggle(ds.psCmp, t.checked); return; }
   if(ds.cfilter){ collFilters[ds.cfilter]=t.value; updateReportDirty('collections'); return; }

@@ -46,7 +46,7 @@ function perm_screens() {
         'report-collector-plan' => 'Hesabat: Təhsilatçılar üzrə plan',
         'report-risky-nofin' => 'Hesabat: FİN-siz riskli müştərilər',
         'report-period-summary' => 'Hesabat: Ayın yekunu',
-        'report-daily-payments' => 'Hesabat: Gündəlik ödənişlər',
+        'report-daily-payments' => 'Hesabat: Gündəlik / aylıq ödənişlər',
         'sales-import' => 'Aylıq satış idxalı',
         'periods' => 'Hesabat ayları (ayın bağlanması)',
         'sms-templates' => 'SMS şablonları',

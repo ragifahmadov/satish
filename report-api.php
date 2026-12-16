@@ -117,10 +117,43 @@ if ($report === 'dashboard') {
    Sütunlar: dövrdə işləyən təhsilatçılar (işə qəbul ≤ son, işdən çıxma boş və ya ≥ başlanğıc; əhatəli istifadəçidə — əhatədəki təhsilatçılar)
    + dövrdə ödənişi olan digərləri («left») + «Təyin olunmayıb» (yalnız ödəniş varsa). collector = uuid | __none__ (boş = hamısı). */
 if ($report === 'daily-payments') {
-    $from = report_date_param('from');
-    $to = report_date_param('to');
-    if ($from > $to) { fail(400, 'Başlanğıc tarixi son tarixdən böyük ola bilməz.'); }
-    if ((strtotime($to) - strtotime($from)) > 366 * 86400) { fail(400, 'Dövr ən çox 1 il ola bilər.'); }
+    // Bölgü (QAYDALAR 64): day — günlər (from, to); cal — təqvim ayları (mfrom, mto = YYYY-MM, ≤ 12; gələcək aylar boş sətir);
+    // per — hesabat ayları (pfrom, pto = ay id-ləri, ≤ 12; açıq ay — bu günə). Xanalar gün üzrə yığılır, sonra ay sətirlərinə toplanır.
+    $group = (string) ($_GET['group'] ?? 'day');
+    $buckets = null;
+    if ($group === 'cal') {
+        $mf = (string) ($_GET['mfrom'] ?? ''); $mt = (string) ($_GET['mto'] ?? '');
+        if (!preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $mf) || !preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $mt)) { fail(400, 'Ay düzgün deyil (İİİİ-AA).'); }
+        if ($mf > $mt) { fail(400, 'Başlanğıc ayı son aydan böyük ola bilməz.'); }
+        $buckets = []; $y = (int) substr($mf, 0, 4); $m = (int) substr($mf, 5, 2);
+        while (sprintf('%04d-%02d', $y, $m) <= $mt) {
+            if (count($buckets) >= 12) { fail(400, 'Ən çox 12 ay seçilə bilər.'); }
+            $k = sprintf('%04d-%02d', $y, $m);
+            $buckets[] = ['key' => $k, 'from' => $k . '-01', 'to' => date('Y-m-t', strtotime($k . '-01'))];
+            if (++$m > 12) { $m = 1; $y++; }
+        }
+        $from = $buckets[0]['from']; $to = $buckets[count($buckets) - 1]['to'];
+    } elseif ($group === 'per') {
+        $all = periods_all($pdo, true);
+        $ix = [];
+        foreach ($all as $i => $pp) { $ix[(string) $pp['id']] = $i; }
+        $pf = (string) ($_GET['pfrom'] ?? ''); $pt = (string) ($_GET['pto'] ?? '');
+        if (!isset($ix[$pf]) || !isset($ix[$pt])) { fail(404, 'Hesabat ayı tapılmadı.'); }
+        if ($ix[$pf] > $ix[$pt]) { fail(400, 'Başlanğıc ayı son aydan sonra ola bilməz.'); }
+        if ($ix[$pt] - $ix[$pf] >= 12) { fail(400, 'Ən çox 12 hesabat ayı seçilə bilər.'); }
+        $buckets = [];
+        for ($i = $ix[$pf]; $i <= $ix[$pt]; $i++) {
+            $pp = $all[$i];
+            $buckets[] = ['key' => (string) $pp['id'], 'label' => (string) $pp['ad'], 'from' => (string) $pp['baslama'],
+                'to' => $pp['status'] === 'bagli' ? (string) $pp['son'] : baku_today(), 'open' => $pp['status'] !== 'bagli'];
+        }
+        $from = $buckets[0]['from']; $to = $buckets[count($buckets) - 1]['to'];
+    } elseif ($group === 'day') {
+        $from = report_date_param('from');
+        $to = report_date_param('to');
+        if ($from > $to) { fail(400, 'Başlanğıc tarixi son tarixdən böyük ola bilməz.'); }
+        if ((strtotime($to) - strtotime($from)) > 366 * 86400) { fail(400, 'Dövr ən çox 1 il ola bilər.'); }
+    } else { fail(400, 'Bölgü düzgün deyil.'); }
     $sel = trim((string) ($_GET['collector'] ?? ''));
     if ($sel !== '' && $sel !== '__none__' && !preg_match('/^[0-9a-fA-F-]{36}$/', $sel)) { fail(400, 'Təhsilatçı düzgün deyil'); }
     [$sSql, $params] = authz_payment_collector_scope($ctx, 'p', 'dp');
@@ -132,11 +165,21 @@ if ($report === 'daily-payments') {
     $st = $pdo->prepare("SELECT SUBSTR(p.odemeTarixi, 1, 10) AS d, COALESCE(p.collectorId, '') AS col, SUM(p.meblag) AS s, COUNT(*) AS n
         FROM payments p WHERE " . implode(' AND ', $where) . " GROUP BY SUBSTR(p.odemeTarixi, 1, 10), COALESCE(p.collectorId, '')");
     $st->execute($params);
-    $cells = []; $withPay = [];
+    $cells = []; $withPay = []; $agg = [];
     foreach ($st->fetchAll() as $r) {
-        $cells[] = ['d' => (string) $r['d'], 'col' => (string) $r['col'], 'sum' => round((float) $r['s'], 2), 'n' => (int) $r['n']];
-        $withPay[(string) $r['col']] = true;
+        $d = (string) $r['d']; $col = (string) $r['col'];
+        $withPay[$col] = true;
+        if ($buckets === null) { $cells[] = ['d' => $d, 'col' => $col, 'sum' => round((float) $r['s'], 2), 'n' => (int) $r['n']]; continue; }
+        foreach ($buckets as $b) {
+            if ($d >= $b['from'] && $d <= $b['to']) {
+                $k = $b['key'] . '|' . $col;
+                if (!isset($agg[$k])) $agg[$k] = ['d' => $b['key'], 'col' => $col, 'sum' => 0.0, 'n' => 0];
+                $agg[$k]['sum'] += (float) $r['s']; $agg[$k]['n'] += (int) $r['n'];
+                break;
+            }
+        }
     }
+    foreach ($agg as $c) { $c['sum'] = round($c['sum'], 2); $cells[] = $c; }
     // Sütunlar
     $cw = ["(iseQebulTarixi IS NULL OR iseQebulTarixi <= :wto)", "(isdenCixmaTarixi IS NULL OR isdenCixmaTarixi >= :wfrom)"];
     $cpar = [':wto' => $to, ':wfrom' => $from];
@@ -169,7 +212,7 @@ if ($report === 'daily-payments') {
     }
     if (isset($withPay['']) || $sel === '__none__') { $cols[] = ['id' => '', 'name' => '', 'left' => false]; }
     report_timing_header($t0, $tm);
-    echo json_encode(['from' => $from, 'to' => $to, 'cols' => $cols, 'cells' => $cells], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+    echo json_encode(['group' => $group, 'from' => $from, 'to' => $to, 'buckets' => $buckets, 'cols' => $cols, 'cells' => $cells], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
     exit;
 }
 

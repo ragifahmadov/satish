@@ -422,3 +422,7 @@ Bu fayl brauzerdən açılmır (`.htaccess`). Yeni ekran/hesabat/skript əlavə 
      dövrdə ödənişi olan, amma işləməyən — «işdən çıxıb» qeydi ilə (cəm itmir); «Təyin olunmayıb» — yalnız elə ödəniş varsa. Filtr: tarix (≤ 1 il), «Ay» seçimi, bir təhsilatçı / Təyin olunmayıb.
    • Excel istifadəçinin nümunəsi formasında: başlıq sətri, birləşdirilmiş «Tarix» / «Təhsilatçı» / «Yekun», günlər real tarix, məbləğlər rəqəm, cəmlər hesablanmış rəqəm (düstur yox).
      Excel yazıcısı indi birləşdirilmiş xanaları dəstəkləyir: vərəqdə `raw:{rows, widths, merges}` (exportReport) → `merges` (xlSheetXml).
+64. **«Gündəlik / aylıq ödənişlər» — bölgü: Gün / Təqvim ayı / Hesabat ayı** (QAYDALAR 63-ün davamı; eyni hesabat və hüquq; report-api `daily-payments&group=day|cal|per`):
+   • `cal`: `mfrom`, `mto` (İİİİ-AA, ≤ 12 ay) — hər təqvim ayı bir sətir, gələcək aylar boş sətir. `per`: `pfrom`, `pto` (hesabat ayı id-ləri, sıra ilə, ≤ 12) — açıq ay bu günə; gələcək hesabat ayı olmur.
+   • Xanalar gün üzrə yığılıb ay sətirlərinə toplanır — hər ay = həmin günlərin cəmi (phpit [AU]); sütun qaydası (işləyən təhsilatçılar) bütün dövrə görə.
+   • Excel: başlıq «Mart 2026-Dekabr 2026-cı il tarixlərində aylıq ödənişlər (manatla)», 1-ci sütun ayın adı (mətn), vərəq «Aylıq ödənişlər», fayl `Ayliq_odenisler_…`.

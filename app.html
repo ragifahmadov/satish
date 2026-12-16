@@ -4557,7 +4557,10 @@ function gdMatrix(){
   for(const c of d.cells){ (cell[c.d]=cell[c.d]||{})[c.col]=c.sum; rowSum[c.d]=(rowSum[c.d]||0)+c.sum; colSum[c.col]=(colSum[c.col]||0)+c.sum; total+=c.sum; count+=c.n; }
   const days=d.buckets?d.buckets.map(b=>b.key):gdDays(d.from,d.to);
   const label={}; if(d.buckets) d.buckets.forEach(b=>{ label[b.key]=gdBucketLabel(b,d.group); });
-  return {days, label, group:d.group||'day', cols:d.cols, cell, rowSum, colSum, total, count};
+  // Sütun sırası (istifadəçi istəyi): dövrün cəminə görə çoxdan aza; ödənişsizlər sonda, bərabərlər və ödənişsizlər — əlifba; «Təyin olunmayıb» həmişə ən axırda
+  const sum=c=>Math.round((colSum[c.id]||0)*100);
+  const cols=d.cols.slice().sort((a,b)=>(a.id===''?1:0)-(b.id===''?1:0) || sum(b)-sum(a) || String(a.name).localeCompare(String(b.name),'az'));
+  return {days, label, group:d.group||'day', cols, cell, rowSum, colSum, total, count};
 }
 function gdResultRows(){ return (gdR.applied && gdR.data && !gdR.loading && !gdR.err)?gdMatrix().days:[]; }
 function gdTitle(){

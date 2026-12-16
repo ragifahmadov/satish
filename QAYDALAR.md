@@ -426,3 +426,5 @@ Bu fayl brauzerdən açılmır (`.htaccess`). Yeni ekran/hesabat/skript əlavə 
    • `cal`: `mfrom`, `mto` (İİİİ-AA, ≤ 12 ay) — hər təqvim ayı bir sətir, gələcək aylar boş sətir. `per`: `pfrom`, `pto` (hesabat ayı id-ləri, sıra ilə, ≤ 12) — açıq ay bu günə; gələcək hesabat ayı olmur.
    • Xanalar gün üzrə yığılıb ay sətirlərinə toplanır — hər ay = həmin günlərin cəmi (phpit [AU]); sütun qaydası (işləyən təhsilatçılar) bütün dövrə görə.
    • Excel: başlıq «Mart 2026-Dekabr 2026-cı il tarixlərində aylıq ödənişlər (manatla)», 1-ci sütun ayın adı (mətn), vərəq «Aylıq ödənişlər», fayl `Ayliq_odenisler_…`.
+   • (2026-12-17) Sütun sırası (istifadəçi istəyi): dövrün cəminə görə çoxdan aza (soldan sağa); ödənişsizlər sonda; bərabərlər və ödənişsizlər — əlifba; «Təyin olunmayıb» həmişə ən axırda.
+     Brauzerdə (`gdMatrix`) — ekran və Excel eyni sıra; bütün bölgülərdə (gün / təqvim ayı / hesabat ayı).

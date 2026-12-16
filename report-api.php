@@ -508,7 +508,7 @@ function mp_contract_plans($pdo, $ctx, $teh, $from, $to) {
     $params += [':ms1' => $from, ':ms2' => $from, ':ms3' => $from, ':me2' => $to, ':me3' => $to];
     $st = $pdo->prepare("SELECT c.id, c.nomre, c.tarix, c.meblag, c.ilkinOdenis, c.muddet, c.currentCollectorId, c.mehkemeQeydleri, c.statusId,
             cu.soyad, cu.ad, cu.ataAdi, cu.elaqeNomre1, cu.elaqeNomre2, cu.faktikiUnvan, cu.qeydiyyatUnvani,
-            COALESCE(ps.before_, 0) AS paidBefore, COALESCE(ps.month_, 0) AS paidMonth, COALESCE(ps.discM, 0) AS discMonth, COALESCE(ps.ret, 0) AS ret, ps.lastPay
+            COALESCE(ps.before_, 0) AS paidBefore, COALESCE(ps.month_, 0) AS paidMonth, COALESCE(ps.discM, 0) AS discMonth, COALESCE(ps.ret, 0) AS ret, COALESCE(ps.paidAll, 0) AS paidAll, ps.lastPay
         FROM contracts c
         LEFT JOIN customers cu ON cu.id = c.customerId
         LEFT JOIN (SELECT contractId,
@@ -516,6 +516,7 @@ function mp_contract_plans($pdo, $ctx, $teh, $from, $to) {
                 SUM(CASE WHEN emeliyyatNovu NOT IN ('Geri qaytarma', 'Endirim') AND odemeTarixi >= :ms2 AND odemeTarixi <= :me2 THEN meblag ELSE 0 END) AS month_,   -- yığılan: endirim pul deyil
                 SUM(CASE WHEN emeliyyatNovu = 'Endirim' AND odemeTarixi >= :ms3 AND odemeTarixi <= :me3 THEN meblag ELSE 0 END) AS discM,
                 SUM(CASE WHEN emeliyyatNovu = 'Geri qaytarma' THEN -meblag ELSE 0 END) AS ret,
+                SUM(CASE WHEN emeliyyatNovu = 'Geri qaytarma' THEN 0 ELSE meblag END) AS paidAll,   -- bütün ödəniş + endirim (bu günə) — «Müqavilə qalığı», Müqavilə axtarışının «Cari borc»u ilə eyni
                 MAX(CASE WHEN emeliyyatNovu NOT IN ('Geri qaytarma', 'Endirim') AND meblag > 0 THEN odemeTarixi END) AS lastPay
             FROM payments GROUP BY contractId) ps ON ps.contractId = c.id
         WHERE " . implode(' AND ', $where) . "
@@ -540,6 +541,7 @@ function mp_contract_plans($pdo, $ctx, $teh, $from, $to) {
         $r['_plan'] = round($plan, 2);
         $r['_arrears'] = round($arrears, 2);
         $r['_coll'] = round(max(0, (float) $r['paidMonth']), 2);
+        $r['_debt'] = round($net - (float) $r['ilkinOdenis'] - (float) $r['paidAll'], 2);   // müqavilənin bütün qalığı bu günə (QAYDALAR 51)
         // planı 0 olanda səbəb (hesabatda nişan): borc yoxdur / qrafik yoxdur / ödəniş vaxtı çatmayıb / endirim / qabaqcadan ödənib
         $why = '';
         if ($plan < 0.01) {
@@ -591,7 +593,7 @@ if ($report === 'monthly-plan') {
             'monthly' => round($monthly, 2),
             'months' => $monthly > 0 ? (int) ceil($arrears / $monthly - 0.005) : 0,
             'arrears' => $arrears, 'cur' => round($plan - $arrears, 2), 'plan' => $plan,
-            'coll' => $coll, 'covered' => round($covered, 2), 'rest' => round($plan - $covered, 2),
+            'coll' => $coll, 'covered' => round($covered, 2), 'rest' => round($plan - $covered, 2), 'debt' => $r['_debt'],
             'lastPay' => (string) ($r['lastPay'] ?? ''), 'court' => $isCourt, 'st' => (string) ($r['statusId'] ?? ''),
             'why' => (string) $r['_why'],
         ];

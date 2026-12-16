@@ -408,3 +408,7 @@ Bu fayl brauzerdən açılmır (`.htaccess`). Yeni ekran/hesabat/skript əlavə 
      Əhatə hamısında `authz_contract_scope` — cəmlər bölgülərin cəminə bərabərdir (phpit [AR]).
    • Şəkil (`period_snapshots`) indi `collectorId`, `salespersonId` saxlayır (sütunlar avtomatik — `period_snapshot_cols`, ALTER olduğu üçün tranzaksiyadan ƏVVƏL). Köhnə bağlanmış aylarda boşdur →
      hesabatda xəbərdarlıq (`legacySnapshot`); admin «Yekunu yenidən hesabla» ilə doldurur (bugünkü təyinatla).
+62. **Cari ay planı və «Təhsilatçılar üzrə plan»: «Qrafik üzrə qalıq» + «Müqavilə qalığı»** (QAYDALAR 51-ə əlavə):
+   • Köhnə «Qalıq» sütunu → «Qrafik üzrə qalıq (dövrün sonuna)» — hesab dəyişməyib: plan − min(yığılıb, plan). Başqa hesabatlardakı «Qrafik borcu» BU GÜNƏ görədir — fərqli ola bilər.
+   • Yeni sütun «Müqavilə qalığı (bu günə)» — Cari ay planında (Detallı, Ümumiləşdirilmiş, xülasə, Excel): xalis satış − ilkin − ödənişlər (endirim daxil), Müqavilə axtarışının «Cari borc»u ilə EYNİ (phpit [AS]).
+     Server `mp_contract_plans` → `_debt`, cavabda `debt`. Keçmiş dövr seçilsə də bu günə görədir. «Təhsilatçılar üzrə plan»da yalnız ad dəyişib.

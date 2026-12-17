@@ -38,6 +38,8 @@ function lk_system_types() {
             ['imtina', 'Ödəməkdən imtina edir', 'red', 3], ['mubahise', 'Məbləğ / mal ilə bağlı mübahisə', 'amber', 4],
             ['odeyib', 'Ödədiyini deyir', 'purple', 5], ['mehkeme', 'Məhkəməyə yönəltmək lazımdır', 'red', 6],
         ], ''],
+        // Anbar (anbar.php): mal kateqoriyaları — dəyərləri istifadəçi əlavə edir (və ya 1C idxalı yaradır)
+        INV_CAT_TYPE => ['Mal kateqoriyaları', [], ''],
     ];
 }
 
@@ -331,6 +333,8 @@ function lookup_delete_denied($pdo, $col, $id) {
     if ($n > 0) return 'Bu dəyər ' . $n . ' müqavilədə istifadə olunur — silmək olmaz, passiv edin.';
     $n = call_lookup_usage($pdo, $id);
     if ($n > 0) return 'Bu dəyər ' . $n . ' zəng qeydində istifadə olunur — silmək olmaz, passiv edin.';
+    $n = inv_lookup_usage($pdo, $id);
+    if ($n > 0) return 'Bu kateqoriya ' . $n . ' malda istifadə olunur — silmək olmaz, passiv edin.';
     return '';
 }
 

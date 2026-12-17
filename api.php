@@ -295,6 +295,10 @@ try {
                 [$err, $body] = cd_prepare($pdo, $col, $body, null);
                 if ($err !== '') { fail(400, $err); }
             }
+            if (isset(INV_COLS[$col])) {   // anbar kitabçaları (QAYDALAR 65)
+                [$err, $body] = inv_prepare($pdo, $col, $body, null);
+                if ($err !== '') { fail(400, $err); }
+            }
             if ($col === 'contract_calls') {   // zəng: bağlı müqaviləyə yazılmır; vaxt, əməkdaş və vəziyyət serverdən
                 if (contract_is_closed($pdo, (string) ($body['contractId'] ?? ''))) { fail(409, CONTRACT_CLOSED_MSG); }
                 [$err, $body] = call_prepare($pdo, $ctx, $body, null);
@@ -467,6 +471,14 @@ try {
                 [$err, $body] = cd_prepare($pdo, $col, $body, row_out($oRow, $schema));
                 if ($err !== '') { fail(400, $err); }
             }
+            if (isset(INV_COLS[$col])) {   // anbar kitabçaları (QAYDALAR 65)
+                $o = $pdo->prepare("SELECT * FROM `$col` WHERE id = ?");
+                $o->execute([$id]);
+                $oRow = $o->fetch();
+                if (!$oRow) { fail(404, 'Qeyd tapılmadı'); }
+                [$err, $body] = inv_prepare($pdo, $col, $body, row_out($oRow, $schema));
+                if ($err !== '') { fail(400, $err); }
+            }
             if ($col === 'contract_calls') {   // yalnız yazan əməkdaş və yalnız həmin gün (admin — həmişə); bağlı müqavilədə — yox
                 $o = $pdo->prepare("SELECT * FROM contract_calls WHERE id = ?");
                 $o->execute([$id]);
@@ -574,6 +586,14 @@ try {
             if ($col === 'company_debts' || $col === 'company_debt_ops') {
                 $why = cd_delete_denied($pdo, $col, $id);
                 if ($why !== '') { fail(400, $why); }
+            }
+            if (isset(INV_COLS[$col])) {
+                $why = inv_delete_denied($pdo, $col, $id);
+                if ($why !== '') { fail(409, $why); }
+            }
+            if ($col === 'salespeople') {   // anbarı olan satıcı silinmir (QAYDALAR 65)
+                $why = inv_salesperson_delete_denied($pdo, $id);
+                if ($why !== '') { fail(409, $why); }
             }
             if ($col === 'payments' || $col === 'contract_calls') {
                 $pc0 = $pdo->prepare("SELECT contractId FROM `$col` WHERE id = ?");

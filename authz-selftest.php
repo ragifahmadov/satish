@@ -404,6 +404,24 @@ $gdQ = $pdo->prepare("SELECT COUNT(*) FROM collectors WHERE (iseQebulTarixi IS N
 $gdQ->execute([date('Y-m-d'), date('Y-m-01')]);
 t('Gündəlik ödənişlər: «işləyən təhsilatçı» sorğusu real bazada işləyir (bu ay: ' . (int) $gdQ->fetchColumn() . ')', true);
 
+/* ---------- Anbar kitabçaları (QAYDALAR 65) ---------- */
+t('Anbar: 3 ekran açarı reyestrdə; Baxış ilə yazmaq olmaz, Dəyişiklik ilə olar, Silmə ayrıca; əhatə tətbiq olunmur',
+    isset(perm_screens()['goods'], perm_screens()['warehouses'], perm_screens()['suppliers'])
+    && authz_read_tier(mk(['goods' => 1]), 'goods') === 'full' && authz_write_denied(mk(['goods' => 1]), 'goods', 'POST', ['ad' => 'x']) !== ''
+    && authz_write_denied(mk(['warehouses' => 2]), 'warehouses', 'PUT', ['ad' => 'x']) === '' && authz_write_denied(mk(['suppliers' => 2]), 'suppliers', 'DELETE', []) !== ''
+    && authz_scope_write_denied($pdo, mk(['goods' => 2], [], 'selected', ['salespeople' => [], 'collectors' => [], 'curators' => []]), 'goods', 'POST', null, []) === '');
+t('Anbar: başqa ekranın hüququ ilə mal/anbar/təchizatçı oxunmur; anbar ekranı satıcı adlarını (ref) alır',
+    authz_read_tier(mk(['contracts' => 3, 'payments' => 3]), 'goods') === null && authz_read_tier(mk(['goods' => 3]), 'warehouses') === null
+    && authz_read_tier(mk(['warehouses' => 1]), 'salespeople') === 'ref' && authz_read_tier(mk(['goods' => 1]), 'lookup_values') === 'ref');
+$invOk = true; $invMsg = '';
+try {
+    foreach (['goods', 'warehouses', 'suppliers'] as $t_) { $pdo->query("SELECT COUNT(*) FROM `$t_`")->fetchColumn(); }
+    $invMsg = 'mal: ' . (int) $pdo->query("SELECT COUNT(*) FROM goods")->fetchColumn() . ', anbar: ' . (int) $pdo->query("SELECT COUNT(*) FROM warehouses")->fetchColumn()
+        . ', kateqoriya tipi: ' . (inv_category_type_id($pdo) !== '' ? 'var' : 'YOXDUR');
+    if (inv_category_type_id($pdo) === '') $invOk = false;
+} catch (Throwable $e) { $invOk = false; $invMsg = $e->getMessage(); }
+t('Anbar: cədvəllər bazada yaradılıb, «Mal kateqoriyaları» tipi var (' . $invMsg . ')', $invOk);
+
 /* ---------- nəticə ---------- */
 $fail = 0;
 foreach ($results as $r) { if (!$r[1]) $fail++; }

@@ -428,3 +428,15 @@ Bu fayl brauzerdən açılmır (`.htaccess`). Yeni ekran/hesabat/skript əlavə 
    • Excel: başlıq «Mart 2026-Dekabr 2026-cı il tarixlərində aylıq ödənişlər (manatla)», 1-ci sütun ayın adı (mətn), vərəq «Aylıq ödənişlər», fayl `Ayliq_odenisler_…`.
    • (2026-12-17) Sütun sırası (istifadəçi istəyi): dövrün cəminə görə çoxdan aza (soldan sağa); ödənişsizlər sonda; bərabərlər və ödənişsizlər — əlifba; «Təyin olunmayıb» həmişə ən axırda.
      Brauzerdə (`gdMatrix`) — ekran və Excel eyni sıra; bütün bölgülərdə (gün / təqvim ayı / hesabat ayı).
+65. **Anbar — 1-ci mərhələ: kitabçalar (Mallar, Anbarlar, Təchizatçılar) + 1C-dən idxal** (`anbar.php`, `goods-import-api.php`; plan `claude/PLAN-ANBAR-1-KITABCALAR.md`):
+   • Qərar B (2026-12-17): anbar uçotu bu sistemə keçir; hər satıcının öz anbarı ola bilər (əl ilə yaradılır); maya — orta çəkili; IMEI/seriya heç bir malda məcburi deyil.
+     Bu mərhələdə mal hərəkəti, qalıq, maya və müqavilə malları YOXDUR (2–3-cü mərhələlər).
+   • Cədvəllər `$SCHEMA`-da (`goods`, `warehouses`, `suppliers`) — yazı ümumi `api.php` ilə (hüquq + log orada), yoxlama `inv_prepare`:
+     kod unikal (boş ola bilər); anbar və təchizatçı adı unikal, MAL ADI unikal DEYİL (1C-də eyni adlı mallar var); satıcı anbarında satıcı məcburidir, bir satıcının ən çox BİR aktiv anbarı;
+     kateqoriya — köməkçi məlumatın sistem tipi «Mal kateqoriyaları» (`goods-category`); VÖEN 10 rəqəm; satış qiyməti ≥ 0 (müqavilədə avtomatik dolacaq, dəyişmək olar).
+   • Ekranlar menyuda «Anbar» qrupunda, hər birinin öz hüququ (`goods`, `warehouses`, `suppliers`, defolt 0); əhatə tətbiq olunmur (müqavilə məlumatı yoxdur). Excel export + log hər üçündə.
+   • Silmə: anbarı olan satıcı silinmir; mallarda istifadə olunan kateqoriya silinmir (passiv edilir). 2-ci mərhələdə sənəddə istifadə olunan mal/anbar/təchizatçı silinməyəcək (`inv_delete_denied`).
+   • 1C idxalı — YALNIZ admin, iki addım: önizləmə (bazaya heç nə yazılmır) → «İdxal et» (hesab serverdə yenidən, bir tranzaksiya, hər sətir loga bir opId ilə + IMPORT xülasəsi).
+     Başlıqlar adla tanınır (Код, Наименование/Номенклатура, Группа/Категория, Ед.изм, Штрихкод/Артикул, Цена; «Это группа» = Да sətirləri buraxılır).
+     Uyğunlaşdırma: kod → (kod yoxdursa) ad; kodsuz təkrar ad və bazada eyni adlı bir neçə sətir — buraxılır (səbəb göstərilir). Mövcud sətir silinmir;
+     satış qiyməti yalnız boş olanda doldurulur; IMEI / xidmət / aktiv / qeyd üzərinə yazılmır; yeni kateqoriyalar avtomatik yaradılır. Anbar idxalında hamısı «Əsas anbar» növü ilə yaranır.

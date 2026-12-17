@@ -64,6 +64,19 @@ $SCHEMA = [
         ['vedMeblag', 'number'], ['vedTarix', 'date'], ['novbetiZeng', 'date'], ['qeyd', 'text'],
         ['snQaliq', 'number'], ['snQrafik', 'number'], ['snGecikme', 'int'], ['snStatusId', 'string'],
     ],
+    // ANBAR (QAYDALAR 65, anbar.php): mal kartı, anbar (əsas / satıcı), təchizatçı. imeiVar — müqavilədə IMEI/seriya xanası (məcburi deyil)
+    'goods' => [
+        ['kod', 'string'], ['ad', 'string'], ['kateqoriyaId', 'string'], ['vahid', 'string'], ['satisQiymeti', 'number'],
+        ['barkod', 'string'], ['imeiVar', 'int'], ['xidmet', 'int'], ['aktiv', 'int'], ['qeyd', 'text'],
+    ],
+    'warehouses' => [
+        ['kod', 'string'], ['ad', 'string'], ['nov', 'string'], ['salespersonId', 'string'], ['unvan', 'string'],
+        ['mesulSexs', 'string'], ['aktiv', 'int'], ['qeyd', 'text'],
+    ],
+    'suppliers' => [
+        ['kod', 'string'], ['ad', 'string'], ['voen', 'string'], ['telefon', 'string'], ['unvan', 'string'],
+        ['aktiv', 'int'], ['qeyd', 'text'],
+    ],
     'payments' => [
         ['contractId', 'string'], ['meblag', 'number'], ['odemeTarixi', 'date'], ['collectorId', 'string'],
         ['qeyd', 'text'], ['qrafikAyIndex', 'int'], ['qrafikAyLabel', 'string'], ['emeliyyatNovu', 'string'],

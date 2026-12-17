@@ -45,6 +45,9 @@ $REPORTS = [
     'collector-plan' => ['Təhsilatçılar üzrə plan', 'report-collector-plan'],
     'risky-nofin' => ['FİN-siz riskli müştərilər', 'report-risky-nofin'],
     'period-summary' => ['Ayın yekunu', 'report-period-summary'],
+    'goods' => ['Anbar: Mallar', 'goods'],
+    'warehouses' => ['Anbar: Anbarlar', 'warehouses'],
+    'suppliers' => ['Anbar: Təchizatçılar', 'suppliers'],
     'daily-payments' => ['Gündəlik / aylıq ödənişlər (təhsilatçılar üzrə)', 'report-daily-payments'],
 ];
 

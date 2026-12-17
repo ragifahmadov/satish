@@ -323,12 +323,13 @@ const ICONS = {
   plus:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>',
   phone:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M5 3.5h3.2l1.6 4.3-2.1 1.4a11.5 11.5 0 006.1 6.1l1.4-2.1 4.3 1.6V18a2.5 2.5 0 01-2.5 2.5A15.5 15.5 0 012.5 6 2.5 2.5 0 015 3.5z"/></svg>',
   edit:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/></svg>',
+  box:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M21 8l-9-5-9 5v8l9 5 9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/></svg>',
   trash:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 7h16M9 7V5a1 1 0 011-1h4a1 1 0 011 1v2m2 0l-1 13a1 1 0 01-1 1H8a1 1 0 01-1-1L6 7"/></svg>',
 };
 const AZ_MONTHS=['Yanvar','Fevral','Mart','Aprel','May','İyun','İyul','Avqust','Sentyabr','Oktyabr','Noyabr','Dekabr'];
 
 /* ============ STATE ============ */
-const state={salespeople:[],collectors:[],curators:[],customers:[],contracts:[],payments:[],collector_reports:[],lookup_types:[],lookup_values:[],company_debts:[],company_debt_ops:[]};
+const state={salespeople:[],collectors:[],curators:[],customers:[],contracts:[],payments:[],collector_reports:[],lookup_types:[],lookup_values:[],company_debts:[],company_debt_ops:[],goods:[],warehouses:[],suppliers:[]};
 let paymentSums={};   // müqavilə id -> ödənişlərin cəmi (geri qaytarma xaric; yüngül, tam sətirlər olmadan)
 let discountSums={};  // müqavilə id -> endirim / borcun silinməsi cəmi (paymentSums-a DAXİLDİR; pul deyil — «Toplanmış»dan çıxılır)
 let returnSums={};    // müqavilə id -> geri qaytarılan (mal qaytarılması) məbləğ, müsbət ədəd
@@ -370,6 +371,10 @@ const SCREENS=[
     {id:'collectors',label:'Təhsilatçılar',icon:'collector'},
     {id:'curators',label:'Kuratorlar',icon:'curator'},
     {id:'lookups',label:'Köməkçi məlumatlar',icon:'lookup'}]},
+  {group:'stock',label:'Anbar',icon:'box',children:[
+    {id:'goods',label:'Mallar',icon:'box'},
+    {id:'warehouses',label:'Anbarlar',icon:'box'},
+    {id:'suppliers',label:'Təchizatçılar',icon:'box'}]},
   {group:'sms',label:'SMS',icon:'phone',children:[
     {id:'sms-templates',label:'SMS şablonları',icon:'phone'},
     {id:'sms-bans',label:'SMS qadağaları',icon:'phone'},
@@ -395,7 +400,7 @@ function screenAllowed(id){
   return can(id,1);
 }
 function pickInitialScreen(){
-  const order=['dashboard','contracts','customers','payments','debt-inquiry','calls','reports','salespeople','collectors','curators','reassign','reassign-curator','lookups','company-debts'];
+  const order=['dashboard','contracts','customers','payments','debt-inquiry','calls','reports','salespeople','collectors','curators','reassign','reassign-curator','lookups','company-debts','goods','warehouses','suppliers'];
   return order.find(screenAllowed)||null;
 }
 
@@ -609,6 +614,9 @@ const SCREEN_DEPS={
   'report-daily-payments':['collectors','periods'],   // cədvəl report-api.php?report=daily-payments-dən (QAYDALAR 63)
   lookups:['lookup_types','lookup_values'],
   'company-debts':['company_debts','company_debt_ops'],
+  goods:['goods','lookup_types','lookup_values'],   // anbar kitabçaları (QAYDALAR 65)
+  warehouses:['warehouses','salespeople'],
+  suppliers:['suppliers'],
   customers:['customers'],
   contracts:['contracts','customers','salespeople','collectors','curators','paymentSums','lookup_types','lookup_values'],
   payments:['periods','contracts','customers','collectors','paymentSums','lookup_types','lookup_values'],
@@ -707,6 +715,7 @@ async function renderScreen(){
     case 'report-daily-payments': return renderReportDailyPayments();
     case 'lookups': return renderLookups();
     case 'company-debts': return renderCompanyDebts();
+    case 'goods': case 'warehouses': case 'suppliers': return renderInv(currentScreen);
     case 'customers': return renderCustomers();
     case 'contracts': return renderContracts();
     case 'payments': return renderPayments();
@@ -814,7 +823,7 @@ const SIMPLE_META={
   curators:{title:'Kuratorlar',singular:'kurator',col:'curators'},
 };
 const PAGE_SIZE=5; // siyahı ekranları ilkin açılanda 5 sətir göstərir
-const pageNum={salespeople:1,collectors:1,curators:1,customers:1,contracts:1,'report-overdue':1,'report-collections':1,'report-contracts':1,'report-debtor-sales':1,'report-monthly-plan':1,'report-debt-payments':1,'calls':1,'report-calls':1,'report-closing':1,'report-discounts':1,'report-sms':1,'field-sales-review':1,'sms-bulk':1,'audit-log':1,'report-risky-nofin':1};
+const pageNum={salespeople:1,collectors:1,curators:1,customers:1,contracts:1,'report-overdue':1,'report-collections':1,'report-contracts':1,'report-debtor-sales':1,'report-monthly-plan':1,'report-debt-payments':1,'calls':1,'report-calls':1,'report-closing':1,'report-discounts':1,'report-sms':1,'field-sales-review':1,'sms-bulk':1,'audit-log':1,'report-risky-nofin':1,goods:1,warehouses:1,suppliers:1};
 function paginateArr(array, key, size){
   size=size||PAGE_SIZE;
   const total=array.length;
@@ -1451,6 +1460,268 @@ async function seedCompanyDebts(){
     await cdReload();
   }catch(e){ if(err){ err.textContent=e.message; err.style.display='block'; } return; }
   renderCompanyDebts();
+}
+
+/* ============ ANBAR: kitabçalar — Mallar, Anbarlar, Təchizatçılar (QAYDALAR 65) ============
+   Yazı ümumi api.php ilə (hüquq, yoxlama və log SERVERDƏ — anbar.php → inv_prepare). 1C idxalı — yalnız admin (goods-import-api.php).
+   Mal hərəkəti, qalıq, maya — 2-ci mərhələdən. */
+const INV_WH_TYPES={esas:'Əsas anbar', satici:'Satıcı anbarı'};
+const INV_CAT_TYPE='goods-category';
+const INV_UNITS=['ədəd','kq','m','l','dəst','qutu'];
+const invFilters={goods:{q:'',aktiv:'1',kat:'',xidmet:''}, warehouses:{q:'',aktiv:'1',nov:''}, suppliers:{q:'',aktiv:'1'}};
+function invCatTypeId(){ const t=(state.lookup_types||[]).find(x=>x.kod===INV_CAT_TYPE); return t?t.id:''; }
+function invCats(all){ const tid=invCatTypeId(); return (state.lookup_values||[]).filter(v=>v.typeId===tid && (all||Number(v.aktiv))).sort((a,b)=>(Number(a.sira)||0)-(Number(b.sira)||0) || String(a.ad).localeCompare(String(b.ad),'az')); }
+function invCatName(id){ const v=id?byId(state.lookup_values||[],id):null; return v?v.ad:''; }
+const invDash='<span class="muted">—</span>';
+const invYes=v=>Number(v)?'Bəli':'Xeyr';
+const INV_DEF={
+  goods:{title:'Mallar', sub:'Mal kartları: 1C kodu, kateqoriya, vahid, satış qiyməti', one:'mal', add:'Yeni mal', file:'Anbar_mallar', imp:true,
+    search:r=>[r.kod,r.ad,r.barkod,invCatName(r.kateqoriyaId)].join(' '),
+    columns:[
+      {th:'Kod', xl:'Kod', type:'text', width:14, td:r=>r.kod?esc(r.kod):invDash, val:r=>r.kod||''},
+      {th:'Ad', xl:'Ad', type:'text', width:42, td:r=>`<strong>${esc(r.ad)}</strong>${Number(r.xidmet)?' <span class="tag tag-blue" title="Xidmət: anbar uçotu və maya yoxdur">xidmət</span>':''}${Number(r.imeiVar)?' <span class="tag tag-purple" title="Müqavilədə IMEI / seriya xanası göstərilir (məcburi deyil)">IMEI</span>':''}`, val:r=>r.ad},
+      {th:'Kateqoriya', xl:'Kateqoriya', type:'text', width:22, td:r=>invCatName(r.kateqoriyaId)?esc(invCatName(r.kateqoriyaId)):invDash, val:r=>invCatName(r.kateqoriyaId)},
+      {th:'Vahid', xl:'Vahid', type:'text', width:9, td:r=>esc(r.vahid||''), val:r=>r.vahid||''},
+      {th:'Satış qiyməti', cls:'num', xl:'Satış qiyməti', type:'money', width:14, td:r=>Number(r.satisQiymeti)>0?fmtMoney(r.satisQiymeti):invDash, val:r=>Number(r.satisQiymeti)>0?Number(r.satisQiymeti):null},
+      {th:'Barkod', xl:'Barkod / artikul', type:'text', width:18, td:r=>r.barkod?`<span class="muted">${esc(r.barkod)}</span>`:invDash, val:r=>r.barkod||''},
+      {th:null, xl:'IMEI / seriya xanası', type:'text', width:12, val:r=>invYes(r.imeiVar)},
+      {th:null, xl:'Xidmət (mayasız)', type:'text', width:12, val:r=>invYes(r.xidmet)},
+      {th:'Vəziyyət', xl:'Aktiv', type:'text', width:9, td:r=>Number(r.aktiv)?'<span class="tag tag-green">aktiv</span>':'<span class="tag tag-gray">passiv</span>', val:r=>invYes(r.aktiv)},
+      {th:null, xl:'Qeyd', type:'text', width:30, val:r=>r.qeyd||''},
+    ]},
+  warehouses:{title:'Anbarlar', sub:'Əsas anbarlar və satıcı anbarları (bir satıcının bir aktiv anbarı)', one:'anbar', add:'Yeni anbar', file:'Anbar_anbarlar', imp:true,
+    search:r=>[r.kod,r.ad,r.unvan,r.mesulSexs,r.salespersonId?salespersonName(r.salespersonId):''].join(' '),
+    columns:[
+      {th:'Kod', xl:'Kod', type:'text', width:12, td:r=>r.kod?esc(r.kod):invDash, val:r=>r.kod||''},
+      {th:'Ad', xl:'Ad', type:'text', width:30, td:r=>`<strong>${esc(r.ad)}</strong>`, val:r=>r.ad},
+      {th:'Növ', xl:'Növ', type:'text', width:16, td:r=>`<span class="tag ${r.nov==='satici'?'tag-blue':'tag-gray'}">${INV_WH_TYPES[r.nov]||esc(r.nov)}</span>`, val:r=>INV_WH_TYPES[r.nov]||r.nov},
+      {th:'Satıcı', xl:'Satıcı', type:'text', width:28, td:r=>r.salespersonId?esc(salespersonName(r.salespersonId)):invDash, val:r=>r.salespersonId?salespersonName(r.salespersonId):''},
+      {th:'Ünvan', xl:'Ünvan', type:'text', width:30, td:r=>r.unvan?`<span class="muted">${esc(r.unvan)}</span>`:invDash, val:r=>r.unvan||''},
+      {th:'Məsul şəxs', xl:'Məsul şəxs', type:'text', width:22, td:r=>r.mesulSexs?esc(r.mesulSexs):invDash, val:r=>r.mesulSexs||''},
+      {th:'Vəziyyət', xl:'Aktiv', type:'text', width:9, td:r=>Number(r.aktiv)?'<span class="tag tag-green">aktiv</span>':'<span class="tag tag-gray">passiv</span>', val:r=>invYes(r.aktiv)},
+      {th:null, xl:'Qeyd', type:'text', width:30, val:r=>r.qeyd||''},
+    ]},
+  suppliers:{title:'Təchizatçılar', sub:'Malın alındığı yerlər', one:'təchizatçı', add:'Yeni təchizatçı', file:'Anbar_techizatcilar', imp:false,
+    search:r=>[r.kod,r.ad,r.voen,r.telefon,r.unvan].join(' '),
+    columns:[
+      {th:'Kod', xl:'Kod', type:'text', width:12, td:r=>r.kod?esc(r.kod):invDash, val:r=>r.kod||''},
+      {th:'Ad', xl:'Ad', type:'text', width:34, td:r=>`<strong>${esc(r.ad)}</strong>`, val:r=>r.ad},
+      {th:'VÖEN', xl:'VÖEN', type:'text', width:14, td:r=>r.voen?esc(r.voen):invDash, val:r=>r.voen||''},
+      {th:'Telefon', xl:'Telefon', type:'text', width:18, td:r=>r.telefon?esc(r.telefon):invDash, val:r=>r.telefon||''},
+      {th:'Ünvan', xl:'Ünvan', type:'text', width:30, td:r=>r.unvan?`<span class="muted">${esc(r.unvan)}</span>`:invDash, val:r=>r.unvan||''},
+      {th:'Vəziyyət', xl:'Aktiv', type:'text', width:9, td:r=>Number(r.aktiv)?'<span class="tag tag-green">aktiv</span>':'<span class="tag tag-gray">passiv</span>', val:r=>invYes(r.aktiv)},
+      {th:null, xl:'Qeyd', type:'text', width:30, val:r=>r.qeyd||''},
+    ]},
+};
+function invRows(kind){
+  const f=invFilters[kind], d=INV_DEF[kind], q=(f.q||'').trim().toLowerCase();
+  return (state[kind]||[]).filter(r=>(!f.aktiv || String(Number(r.aktiv))===f.aktiv)
+      && (kind!=='goods' || ((!f.kat || (f.kat==='__none__'?!r.kateqoriyaId:r.kateqoriyaId===f.kat)) && (!f.xidmet || String(Number(r.xidmet))===f.xidmet)))
+      && (kind!=='warehouses' || !f.nov || r.nov===f.nov)
+      && (!q || d.search(r).toLowerCase().includes(q)))
+    .sort((a,b)=>String(a.ad).localeCompare(String(b.ad),'az') || String(a.kod).localeCompare(String(b.kod),'az'));
+}
+function invFilterDescription(kind){
+  const f=invFilters[kind], out=[];
+  out.push({l:'Vəziyyət', v:f.aktiv==='1'?'Aktiv':(f.aktiv==='0'?'Passiv':'Hamısı')});
+  if(kind==='goods' && f.kat) out.push({l:'Kateqoriya', v:f.kat==='__none__'?'Kateqoriyasız':invCatName(f.kat)});
+  if(kind==='goods' && f.xidmet) out.push({l:'Növ', v:f.xidmet==='1'?'Xidmətlər':'Mallar (xidmət olmayan)'});
+  if(kind==='warehouses' && f.nov) out.push({l:'Növ', v:INV_WH_TYPES[f.nov]});
+  if((f.q||'').trim()) out.push({l:'Axtarış', v:f.q.trim()});
+  return out;
+}
+function refreshInv(kind){
+  const tbody=document.getElementById('inv-tbody'); if(!tbody) return;
+  const d=INV_DEF[kind], rows=invRows(kind), cols=d.columns.filter(c=>c.th);
+  const {pageRows, totalPages, total}=paginateArr(rows, kind);
+  tbody.innerHTML=pageRows.length?pageRows.map(r=>`<tr>${cols.map(c=>`<td${c.cls?` class="${c.cls}"`:''}>${c.td(r)}</td>`).join('')}
+      <td style="white-space:nowrap;"><div class="rowactions">
+        ${can(kind,1)?`<button class="iconbtn" data-action="inv-edit" data-kind="${kind}" data-id="${r.id}" title="${can(kind,2)?'Redaktə et':'Bax'}">${ICONS.edit}</button>`:''}
+        ${can(kind,3)?`<button class="iconbtn" data-action="inv-delete" data-kind="${kind}" data-id="${r.id}" title="Sil">${ICONS.trash}</button>`:''}
+      </div></td></tr>`).join('')
+    :`<tr><td colspan="${cols.length+1}" class="empty" style="padding:40px;">${(state[kind]||[]).length?'Filtrə uyğun qeyd yoxdur':'Hələ qeyd yoxdur'}</td></tr>`;
+  document.getElementById('pagination-'+kind).innerHTML=paginationHtml(kind, totalPages, total);
+  const all=state[kind]||[], act=all.filter(r=>Number(r.aktiv)).length;
+  document.getElementById('inv-summary').innerHTML=`Cəmi <strong>${all.length}</strong> ${d.one} (aktiv ${act})${rows.length!==all.length?` · filtrə uyğun <strong>${rows.length}</strong>`:''}`;
+  const eb=document.getElementById('export-btn');
+  if(eb){ eb.disabled=!rows.length; eb.textContent=rows.length?('Excelə yüklə — '+rows.length+' sətir'):'Excelə yüklə'; }
+}
+function renderInv(kind){
+  const d=INV_DEF[kind], f=invFilters[kind], o=(v,l,sel)=>`<option value="${esc(v)}"${sel===v?' selected':''}>${esc(l)}</option>`;
+  const cols=d.columns.filter(c=>c.th);
+  let extra='';
+  if(kind==='goods') extra=`<div class="field"><label>Kateqoriya</label><select data-invfilter="kat">${o('','Hamısı',f.kat)}${o('__none__','Kateqoriyasız',f.kat)}${invCats(true).map(c=>o(c.id,c.ad+(Number(c.aktiv)?'':' (passiv)'),f.kat)).join('')}</select></div>
+      <div class="field"><label>Növ</label><select data-invfilter="xidmet">${o('','Hamısı',f.xidmet)}${o('0','Mallar',f.xidmet)}${o('1','Xidmətlər',f.xidmet)}</select></div>`;
+  if(kind==='warehouses') extra=`<div class="field"><label>Növ</label><select data-invfilter="nov">${o('','Hamısı',f.nov)}${Object.entries(INV_WH_TYPES).map(([k,l])=>o(k,l,f.nov)).join('')}</select></div>`;
+  setContent(`
+    <div class="topbar">
+      <div><h1>${d.title}</h1><div class="sub">${d.sub}</div></div>
+      <div style="display:flex;gap:8px;">
+        ${d.imp&&isAdmin()?`<button class="btn btn-ghost" data-action="inv-import" data-kind="${kind}" title="1C-dən .xlsx siyahısı: əvvəl önizləmə, sonra idxal">1C-dən idxal</button>`:''}
+        ${canExtra('export')?`<button class="btn btn-ghost" id="export-btn" data-action="export-report" data-report="${kind}" disabled>Excelə yüklə</button>`:''}
+        ${can(kind,2)?`<button class="btn btn-primary" data-action="inv-add" data-kind="${kind}">${ICONS.plus}&nbsp; ${d.add}</button>`:''}
+      </div>
+    </div>
+    <div class="card" style="padding:12px 16px;margin-bottom:12px;"><div class="filters">
+      <div class="field" style="min-width:240px;"><label>Axtarış</label><input type="search" data-invq="${kind}" placeholder="Kod, ad${kind==='goods'?', barkod':''}…" value="${esc(f.q)}"></div>
+      <div class="field"><label>Vəziyyət</label><select data-invfilter="aktiv">${o('1','Aktiv',f.aktiv)}${o('0','Passiv',f.aktiv)}${o('','Hamısı',f.aktiv)}</select></div>
+      ${extra}
+    </div></div>
+    <div id="inv-summary" class="muted" style="font-size:13px;margin:0 2px 10px;"></div>
+    <div class="card"><div class="table-scroll"><table class="table-compact" id="inv-table" data-kind="${kind}">
+      <thead><tr>${cols.map(c=>`<th${c.cls?` class="${c.cls}"`:''}>${c.th}</th>`).join('')}<th></th></tr></thead><tbody id="inv-tbody"></tbody></table></div>
+      <div id="pagination-${kind}"></div></div>
+    ${kind==='goods'?`<div class="muted" style="font-size:12px;margin:8px 2px;">Kateqoriyalar «Köməkçi məlumatlar» → «Mal kateqoriyaları»-dadır. Qalıq və maya — anbarın 2-ci mərhələsində.</div>`:''}
+  `);
+  refreshInv(kind);
+}
+async function invReload(kind){
+  state[kind]=await apiList(kind);
+  if(kind==='goods'){ const [t,v]=await Promise.all([apiList('lookup_types'),apiList('lookup_values')]); state.lookup_types=t; state.lookup_values=v; }
+}
+function openInvForm(kind, id){
+  const d=INV_DEF[kind], rec=id?byId(state[kind],id):null, ro=!can(kind,2);
+  const r=rec||{aktiv:1, vahid:'ədəd', nov:'esas'};
+  const dis=ro?' disabled':'';
+  const txt=(name,label,max,req)=>`<div class="field"><label>${label}</label><input type="text" name="${name}" maxlength="${max}"${req?' required':''}${dis} value="${esc(r[name]??'')}"></div>`;
+  const chk=(name,label,hint)=>`<label class="check" title="${esc(hint||'')}"><input type="checkbox" name="${name}" value="1"${Number(r[name])?' checked':''}${dis}> ${label}</label>`;
+  let body='';
+  if(kind==='goods'){
+    const cats=invCats(false); if(r.kateqoriyaId && !cats.some(c=>c.id===r.kateqoriyaId)){ const c=byId(state.lookup_values||[],r.kateqoriyaId); if(c) cats.push(c); }
+    body=`<div class="grid2">${txt('kod','Kod (1C)',50)}${txt('barkod','Barkod / artikul',64)}</div>
+      ${txt('ad','Ad',150,true)}
+      <div class="grid3">
+        <div class="field"><label>Kateqoriya</label><select name="kateqoriyaId"${dis}><option value="">— yoxdur —</option>${cats.map(c=>`<option value="${c.id}"${r.kateqoriyaId===c.id?' selected':''}>${esc(c.ad)}</option>`).join('')}</select></div>
+        <div class="field"><label>Vahid</label><input type="text" name="vahid" list="inv-units" maxlength="20"${dis} value="${esc(r.vahid||'ədəd')}"><datalist id="inv-units">${INV_UNITS.map(u=>`<option value="${u}">`).join('')}</datalist></div>
+        <div class="field"><label>Satış qiyməti (₼)</label><input type="number" step="0.01" min="0" name="satisQiymeti"${dis} value="${Number(r.satisQiymeti)>0?esc(r.satisQiymeti):''}"></div>
+      </div>
+      <div class="muted" style="font-size:12px;margin:-4px 0 10px;">Satış qiyməti müqaviləyə mal yazılanda avtomatik dolacaq, dəyişmək olar (3-cü mərhələ).</div>
+      <div style="display:flex;gap:18px;flex-wrap:wrap;margin-bottom:12px;">
+        ${chk('imeiVar','IMEI / seriya xanası','Müqavilədə bu mal üçün IMEI / seriya xanası göstərilir — doldurmaq məcburi deyil')}
+        ${chk('xidmet','Xidmət (mayasız)','Çatdırılma, endirim fərqi və s.: anbar qalığı və maya yoxdur')}
+        ${chk('aktiv','Aktiv','Passiv mal yeni sənədlərdə seçilmir')}
+      </div>`;
+  } else if(kind==='warehouses'){
+    const sps=(state.salespeople||[]).slice().sort((a,b)=>fullName(a).localeCompare(fullName(b),'az'));
+    body=`<div class="grid2">${txt('kod','Kod (1C)',50)}${txt('ad','Ad',150,true)}</div>
+      <div class="grid2">
+        <div class="field"><label>Növ</label><select name="nov" id="inv-wh-nov"${dis}>${Object.entries(INV_WH_TYPES).map(([k,l])=>`<option value="${k}"${r.nov===k?' selected':''}>${l}</option>`).join('')}</select></div>
+        <div class="field" id="inv-wh-sp" style="${r.nov==='satici'?'':'display:none;'}"><label>Satıcı</label><select name="salespersonId"${dis}><option value="">— seçin —</option>${sps.map(s=>`<option value="${s.id}"${r.salespersonId===s.id?' selected':''}>${esc(fullName(s))}${personLeft(s)?' (işdən çıxıb)':''}</option>`).join('')}</select></div>
+      </div>
+      <div class="grid2">${txt('unvan','Ünvan',190)}${txt('mesulSexs','Məsul şəxs',150)}</div>
+      <div style="margin-bottom:12px;">${chk('aktiv','Aktiv','Passiv anbar yeni sənədlərdə seçilmir')}</div>`;
+  } else {
+    body=`<div class="grid2">${txt('kod','Kod',50)}${txt('voen','VÖEN',20)}</div>
+      ${txt('ad','Ad',150,true)}
+      <div class="grid2">${txt('telefon','Telefon',60)}${txt('unvan','Ünvan',190)}</div>
+      <div style="margin-bottom:12px;">${chk('aktiv','Aktiv','Passiv təchizatçı yeni sənədlərdə seçilmir')}</div>`;
+  }
+  document.getElementById('modal-panel').innerHTML=`
+    <h2>${rec?(ro?esc(rec.ad):'Redaktə: '+esc(rec.ad)):d.add}</h2>
+    <form id="inv-form" data-kind="${kind}" data-id="${id||''}">
+      ${body}
+      <div class="field"><label>Qeyd</label><textarea name="qeyd" rows="2"${dis}>${esc(r.qeyd||'')}</textarea></div>
+      <div class="field-err" id="inv-err"></div>
+      <div class="modal-actions" style="justify-content:space-between;">
+        <div>${rec?`<button type="button" class="btn btn-ghost admin-only" data-action="show-history" data-kind="${kind}" data-id="${rec.id}" data-title="${esc(rec.ad)}">Tarixçə</button>`:''}</div>
+        <div style="display:flex;gap:8px;"><button type="button" class="btn btn-ghost" data-action="close-modal">${ro?'Bağla':'Ləğv et'}</button>${ro?'':'<button type="submit" class="btn btn-primary">Yadda saxla</button>'}</div>
+      </div>
+    </form>`;
+  openModal();
+}
+async function submitInvForm(form){
+  const kind=form.dataset.kind, id=form.dataset.id, fd=new FormData(form), err=document.getElementById('inv-err');
+  const data={};
+  for(const el of form.elements){ if(!el.name) continue; data[el.name]=el.type==='checkbox'?(el.checked?1:0):(fd.get(el.name)??''); }
+  if(kind==='warehouses' && data.nov!=='satici') data.salespersonId='';
+  try{ id?await apiUpdate(kind,id,data):await apiAdd(kind,data); await invReload(kind); }
+  catch(e){ err.textContent=e.message; err.style.display='block'; return; }
+  closeModal(); renderInv(kind);
+}
+async function deleteInv(kind, id){
+  const r=byId(state[kind],id); if(!r || !confirm(INV_DEF[kind].one[0].toUpperCase()+INV_DEF[kind].one.slice(1)+' silinsin? «'+r.ad+'»\n\nİstifadə olunmursa silinir; əks halda «Aktiv» işarəsini götürün.')) return;
+  try{ await apiDelete(kind,id); await invReload(kind); }catch(e){ alert(e.message); return; }
+  refreshInv(kind);
+}
+// 1C idxalı (yalnız admin): fayl → önizləmə (bazaya yazılmır) → «İdxal et» (server hesabı yenidən aparır)
+let invImp=null;
+const INV_IMP_ACT={create:['Yeni','tag-green'], update:['Yenilənəcək','tag-blue'], same:['Dəyişməz','tag-gray'], skip:['Buraxılır','tag-red']};
+function openInvImport(kind){
+  invImp={kind, file:null, res:null, show:'changes', done:null};
+  const goods=kind==='goods';
+  document.getElementById('modal-panel').innerHTML=`
+    <h2>1C-dən idxal: ${goods?'mallar':'anbarlar'}</h2>
+    <div class="muted" style="font-size:13px;line-height:1.5;margin-bottom:10px;">
+      1C-də ${goods?'«Номенклатура»':'«Склады»'} siyahısı → «Еще → Вывести список…» → .xlsx kimi saxlayın.
+      Tanınan sütunlar: <strong>Код</strong>, <strong>Наименование</strong>${goods?', Группа / Категория, Ед. изм., Штрихкод / Артикул, Цена':''}.
+      Əvvəl önizləmə göstərilir — bazaya heç nə yazılmır. Uyğunlaşdırma: kod, kod yoxdursa ad. Mövcud qeyd silinmir${goods?'; satış qiyməti yalnız boşdursa doldurulur, IMEI/xidmət/aktiv işarələrinə toxunulmur':'; yeni anbarlar «Əsas anbar» kimi yaranır, satıcı anbarını sonra kartda seçin'}.
+    </div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px;">
+      <input type="file" id="inv-imp-file" accept=".xlsx">
+      <button type="button" class="btn btn-primary" data-action="inv-imp-preview">Yoxla</button>
+    </div>
+    <div class="field-err" id="inv-imp-err"></div>
+    <div id="inv-imp-res"></div>
+    <div class="modal-actions"><button type="button" class="btn btn-ghost" data-action="close-modal">Bağla</button></div>`;
+  document.getElementById('modal-panel').classList.add('wide');
+  openModal();
+}
+async function invImpSend(action){
+  const fd=new FormData(); fd.append('kind', invImp.kind); fd.append('action', action); fd.append('file', invImp.file);
+  const r=await fetch('goods-import-api.php',{method:'POST', body:fd});
+  if(!r.ok) throw new Error(await readErr(r,'Server cavabı: '+r.status));
+  return r.json();
+}
+async function invImpPreview(){
+  const err=document.getElementById('inv-imp-err'), fi=document.getElementById('inv-imp-file');
+  err.style.display='none';
+  if(!fi || !fi.files || !fi.files[0]){ err.textContent='Faylı seçin (.xlsx).'; err.style.display='block'; return; }
+  invImp.file=fi.files[0]; invImp.done=null;
+  try{ invImp.res=await invImpSend('preview'); }catch(e){ invImp.res=null; err.textContent=e.message; err.style.display='block'; document.getElementById('inv-imp-res').innerHTML=''; return; }
+  invImpRender();
+}
+function invImpRender(){
+  const box=document.getElementById('inv-imp-res'); if(!box || !invImp) return;
+  if(invImp.done){
+    const c=invImp.done.counts;
+    box.innerHTML=`<div class="banner" style="background:var(--green-bg,#E6F2EA);">${invImp.done.message?esc(invImp.done.message):`İdxal edildi: <strong>${c.create}</strong> yeni, <strong>${c.update}</strong> yeniləndi, ${c.same} dəyişməz, ${c.skip} buraxıldı${invImp.done.newCats?`, ${invImp.done.newCats} yeni kateqoriya`:''}. Loga yazıldı.`}</div>`;
+    return;
+  }
+  const res=invImp.res; if(!res){ box.innerHTML=''; return; }
+  const c=res.counts, goods=res.kind==='goods';
+  const colNames={ad:'Ad',kod:'Kod',kat:'Kateqoriya',vahid:'Vahid',barkod:'Barkod',artikul:'Artikul',qiymet:'Qiymət',grp:'Qrup işarəsi'};
+  const shown=res.rows.filter(r=>invImp.show==='all' || (invImp.show==='changes'?r.act!=='same':r.act===invImp.show));
+  const lim=shown.slice(0,1000);
+  const o=(v,l)=>`<option value="${v}"${invImp.show===v?' selected':''}>${l}</option>`;
+  box.innerHTML=`
+    <div style="font-size:13px;margin-bottom:8px;">Fayl: <strong>${esc(res.file)}</strong> · tanınan sütunlar: ${Object.entries(res.columns).map(([k,v])=>esc(colNames[k]||k)+' ← «'+esc(v)+'»').join(', ')}
+      ${goods&&!res.columns.kod?'<div style="color:var(--red);margin-top:4px;">Faylda «Код» sütunu yoxdur — uyğunlaşdırma yalnız adla aparılır, təkrar adlar buraxılacaq. 1C-dən kod sütunu ilə ixrac tövsiyə olunur.</div>':''}</div>
+    <div class="kpis" style="grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:10px;">
+      ${['create','update','same','skip'].map(k=>`<div class="card kpi" style="padding:8px 12px;"><div class="lbl" style="margin-bottom:2px;">${INV_IMP_ACT[k][0]}</div><div class="val" style="font-size:18px;">${c[k]}</div></div>`).join('')}
+    </div>
+    ${res.newCats&&res.newCats.length?`<div class="muted" style="font-size:12.5px;margin-bottom:8px;">Yeni kateqoriyalar yaradılacaq (${res.newCats.length}): ${res.newCats.map(esc).join(', ')}</div>`:''}
+    <div style="display:flex;gap:8px;align-items:center;margin-bottom:6px;"><label class="muted" style="font-size:12.5px;">Göstər:</label>
+      <select data-invimp-show="1" style="max-width:220px;">${o('changes','Dəyişənlər və buraxılanlar')}${o('create','Yeni')}${o('update','Yenilənəcək')}${o('skip','Buraxılır')}${o('same','Dəyişməz')}${o('all','Hamısı')}</select>
+      <span class="muted" style="font-size:12px;">${shown.length} sətir${shown.length>lim.length?' (ilk 1000 göstərilir)':''}</span></div>
+    <div style="max-height:340px;overflow:auto;border:1px solid var(--border,#E3DDCB);border-radius:8px;"><table class="table-compact" id="inv-imp-table">
+      <thead><tr><th class="num">Sətir</th><th>Nəticə</th><th>Kod</th><th>Ad</th>${goods?'<th>Kateqoriya</th><th>Vahid</th><th class="num">Qiymət</th>':''}<th>İzah</th></tr></thead>
+      <tbody>${lim.length?lim.map(r=>`<tr><td class="num muted">${r.n}</td><td><span class="tag ${INV_IMP_ACT[r.act][1]}">${INV_IMP_ACT[r.act][0]}</span></td>
+        <td>${esc(r.kod)||invDash}</td><td>${esc(r.ad)}${goods&&r.xidmet?' <span class="tag tag-amber" title="Adına görə xidmət ola bilər — kartda «Xidmət» işarəsini yoxlayın">xidmət?</span>':''}</td>
+        ${goods?`<td>${esc(r.kat)||invDash}</td><td>${esc(r.vahid)}</td><td class="num">${r.qiymet?fmtMoney(r.qiymet):invDash}</td>`:''}
+        <td class="muted" style="font-size:12px;">${esc(r.why||'')}${r.diff&&r.diff.length?r.diff.map(esc).join('<br>'):''}</td></tr>`).join('')
+        :`<tr><td colspan="${goods?8:5}" class="empty">Sətir yoxdur</td></tr>`}</tbody></table></div>
+    <div style="display:flex;justify-content:flex-end;margin-top:10px;">
+      ${c.create+c.update>0||(res.newCats&&res.newCats.length)?`<button type="button" class="btn btn-primary" data-action="inv-imp-commit">İdxal et — ${c.create} yeni, ${c.update} yenilənəcək</button>`:'<span class="muted">Yazılacaq dəyişiklik yoxdur.</span>'}
+    </div>`;
+}
+async function invImpCommit(){
+  const err=document.getElementById('inv-imp-err'); err.style.display='none';
+  if(!invImp || !invImp.file) return;
+  if(!confirm('İdxal edilsin? Bazaya yazılacaq və loga düşəcək.')) return;
+  try{ invImp.done=await invImpSend('commit'); await invReload(invImp.kind); }
+  catch(e){ err.textContent=e.message; err.style.display='block'; return; }
+  invImpRender();
+  if(currentScreen===invImp.kind) refreshInv(invImp.kind);
 }
 
 /* ============ CONTRACTS ============ */
@@ -6071,6 +6342,9 @@ const REPORT_EXPORTS={
       return [{name:'Borclar', columns:CD_COLUMNS, rows}, {name:'Əməliyyatlar', columns:CD_OP_COLUMNS, rows:ops}];
     },
   },
+  goods:{ title:'Anbar: Mallar', file:'Anbar_mallar', columns:()=>INV_DEF.goods.columns, rows:()=>invRows('goods'), filters:()=>invFilterDescription('goods'), totals:()=>[], sheets:(rows)=>[{name:INV_DEF.goods.title, columns:INV_DEF.goods.columns, rows}] },
+  warehouses:{ title:'Anbar: Anbarlar', file:'Anbar_anbarlar', columns:()=>INV_DEF.warehouses.columns, rows:()=>invRows('warehouses'), filters:()=>invFilterDescription('warehouses'), totals:()=>[], sheets:(rows)=>[{name:INV_DEF.warehouses.title, columns:INV_DEF.warehouses.columns, rows}] },
+  suppliers:{ title:'Anbar: Təchizatçılar', file:'Anbar_techizatcilar', columns:()=>INV_DEF.suppliers.columns, rows:()=>invRows('suppliers'), filters:()=>invFilterDescription('suppliers'), totals:()=>[], sheets:(rows)=>[{name:INV_DEF.suppliers.title, columns:INV_DEF.suppliers.columns, rows}] },
   'monthly-plan':{
     title:'Cari ay təhsilat planı', file:'Cari_ay_tehsilat_plani',
     rows:()=>mpResultRows(),
@@ -6177,7 +6451,7 @@ const AUDIT_ACTIONS={
   RESTORE:['Bərpa','tag-green'], SMS:['SMS','tag-accent'], SMS_BULK:['Toplu SMS','tag-accent'], FIELD_SALE:['Sahə satışı','tag-green'], FIELD_SALE_BLOCKED:['Mobil satış qadağan edildi','tag-red'], FIELD_SALE_LINK:['Sahə satışı müştəriyə bağlandı','tag-accent'], FIELD_SALE_OVERRIDE:['Bloklu satış istisna ilə təsdiqləndi','tag-red'], FIELD_SALE_APPROVE:['Sahə satışı təsdiqləndi','tag-green'], FIELD_SALE_REJECT:['Sahə satışı rədd edildi','tag-red'],
   PERIOD_CREATE:['Hesabat ayı açıldı','tag-green'], PERIOD_CLOSE:['Ay bağlandı','tag-accent'], PERIOD_REOPEN:['Ay yenidən açıldı','tag-red'], PERIOD_RENAME:['Ayın adı dəyişdi','tag-amber'], PERIOD_RESNAP:['Ayın yekunu yenidən hesablandı','tag-amber'], PERIOD_WRITE:['Bağlanmış aya yazı','tag-amber'],
 };
-const AUDIT_ENTITIES={field_sales:'Sahə satışı',sms_templates:'SMS şablonu',sms_bans:'SMS qadağası',sms_log:'SMS',report_periods:'Hesabat ayı',contract_calls:'Zəng',company_debts:'Şirkət borcu',company_debt_ops:'Şirkət borcu əməliyyatı',lookup_types:'Köməkçi məlumat tipi',lookup_values:'Köməkçi məlumat dəyəri',contracts:'Müqavilə',payments:'Ödəniş',customers:'Müştəri',salespeople:'Satıcı',collectors:'Təhsilatçı',curators:'Kurator',users:'İstifadəçi',reports:'Hesabat'};
+const AUDIT_ENTITIES={field_sales:'Sahə satışı',sms_templates:'SMS şablonu',sms_bans:'SMS qadağası',sms_log:'SMS',report_periods:'Hesabat ayı',contract_calls:'Zəng',company_debts:'Şirkət borcu',company_debt_ops:'Şirkət borcu əməliyyatı',goods:'Mal',warehouses:'Anbar',suppliers:'Təchizatçı',lookup_types:'Köməkçi məlumat tipi',lookup_values:'Köməkçi məlumat dəyəri',contracts:'Müqavilə',payments:'Ödəniş',customers:'Müştəri',salespeople:'Satıcı',collectors:'Təhsilatçı',curators:'Kurator',users:'İstifadəçi',reports:'Hesabat'};
 
 // Log vaxtları serverdə UTC saxlanılır; burada Bakı vaxtı ilə göstərilir
 const _bakuFmt=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Baku',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
@@ -6765,6 +7039,7 @@ document.addEventListener('click', async (e)=>{
     if(key==='field-sales-review'){ refreshFs(); return; }
     if(key==='sms-bulk'){ refreshSb(); return; }
     if(key==='audit-log'){ loadAuditPage(); return; }
+    if(INV_DEF[key]){ refreshInv(key); return; }
     const searchInput=document.getElementById('search-'+key);
     const rawVal=searchInput?searchInput.value:'';
     const q=rawVal.length>=3 ? rawVal.toLowerCase() : '';
@@ -6802,6 +7077,12 @@ document.addEventListener('click', async (e)=>{
   if(action==='cs-reset'){ resetCsFilters(); renderReportContracts(); return; }
   if(action==='ds-reset'){ resetDsFilters(); renderReportDebtorSales(); return; }
   if(action==='cd-add'){ openCdForm(); return; }
+  if(action==='inv-add'){ openInvForm(btn.dataset.kind); return; }
+  if(action==='inv-edit'){ openInvForm(btn.dataset.kind, id); return; }
+  if(action==='inv-delete'){ await withButtonLoading(btn, ()=>deleteInv(btn.dataset.kind, id)); return; }
+  if(action==='inv-import'){ openInvImport(btn.dataset.kind); return; }
+  if(action==='inv-imp-preview'){ await withButtonLoading(btn, ()=>invImpPreview()); return; }
+  if(action==='inv-imp-commit'){ await withButtonLoading(btn, ()=>invImpCommit()); return; }
   if(action==='cd-edit'){ openCdForm(id); return; }
   if(action==='cd-delete'){ await withButtonLoading(btn, ()=>deleteCd(id)); return; }
   if(action==='cd-open'){ openCdDetail(id); return; }
@@ -6894,6 +7175,7 @@ document.addEventListener('submit', async (e)=>{
   if(e.target.id==='customer-form'){ e.preventDefault(); await withButtonLoading(submitBtn, ()=>submitCustomerForm(e.target)); }
   if(e.target.id==='contract-form'){ e.preventDefault(); await withButtonLoading(submitBtn, ()=>submitContractForm(e.target)); }
   if(e.target.id==='court-form'){ e.preventDefault(); await withButtonLoading(submitBtn, ()=>submitCourtForm(e.target)); }
+  if(e.target.id==='inv-form'){ e.preventDefault(); await withButtonLoading(submitBtn, ()=>submitInvForm(e.target)); }
   if(e.target.id==='cd-form'){ e.preventDefault(); await withButtonLoading(submitBtn, ()=>submitCdForm(e.target)); }
   if(e.target.id==='cd-op-form'){ e.preventDefault(); await withButtonLoading(submitBtn, ()=>submitCdOp(e.target)); }
   if(e.target.id==='lk-type-form' || e.target.id==='lk-value-form'){ e.preventDefault(); await withButtonLoading(submitBtn, ()=>submitLookupForm(e.target)); }
@@ -6944,6 +7226,9 @@ document.addEventListener('change', (e)=>{
   if(t.id==='sb-scope'){ document.getElementById('sb-cust-f').style.display=t.value==='customer'?'':'none'; document.getElementById('sb-col-f').style.display=t.value==='collector'?'':'none'; document.getElementById('sb-ts-l').style.display=t.value==='customer'?'':'none'; return; }
   if(t.id==='st-nov'){ smsTplNovChanged(); return; }
   if(t.form && t.form.id==='call-form' && (t.name==='elaqeNeticeId' || t.name==='danisiqNeticeId')){ clFormSync(t.form, true); return; }
+  if(ds.invfilter){ const k=currentScreen; if(invFilters[k]){ invFilters[k][ds.invfilter]=t.value; pageNum[k]=1; refreshInv(k); } return; }   // anbar kitabçaları — dərhal
+  if(ds.invimpShow){ if(invImp){ invImp.show=t.value; invImpRender(); } return; }
+  if(t.id==='inv-wh-nov'){ const b=document.getElementById('inv-wh-sp'); if(b) b.style.display=t.value==='satici'?'':'none'; return; }
   if(ds.cdfilter){ cdFilters[ds.cdfilter]=(t.type==='checkbox')?(t.checked?'1':''):t.value; refreshCompanyDebts(); return; }   // siyahı ekranı — dərhal
   if(ds.csfilter){ csFilters[ds.csfilter]=(t.type==='checkbox')?(t.checked?'1':''):t.value; updateReportDirty('contracts'); return; }   // Müqavilə axtarışı: yalnız «Axtar» ilə   // Təhsilat hesabatı filtrləri: yalnız «Axtar» ilə tətbiq olunur
   if(ds.uaScreen && ua.draft){ uaSetLevel(ds.uaScreen, Number(ds.lv), t.checked); return; }
@@ -6986,6 +7271,7 @@ document.addEventListener('keydown', (e)=>{
 document.addEventListener('input', (e)=>{
   if(e.target && e.target.dataset && e.target.dataset.dmy){ dmyMask(e.target); return; }
   if(e.target && e.target.id==='st-metn'){ smsTplPreview(); return; }
+  if(e.target && e.target.dataset && e.target.dataset.invq){ const k=e.target.dataset.invq; invFilters[k].q=e.target.value; pageNum[k]=1; refreshInv(k); return; }
   if(e.target && e.target.id==='sb-cust'){ smsBanCustSearch(e.target.value); return; }
   const dsf=e.target && e.target.dataset ? e.target.dataset.dsfilter : null;
   if(dsf){ dsFilters[dsf]=e.target.value; updateReportDirty('debtor-sales'); return; }

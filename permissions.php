@@ -10,7 +10,8 @@ require_once __DIR__ . '/security.php';   // təhlükəsizlik köməkçiləri (Q
 //  * Yeni ekran/hesabat əlavə edəndə perm_screens() və perm_screen_needs()-də elan edin.
 
 // Struktur dəyişəndə artırın — db.php strukturu yenidən yoxlasın
-const SCOPE_SCHEMA_VERSION = 'scope-v7';   // v7: contracts.fieldSaleId, customers.fieldSaleId (sahə satışından yaranma)   // v6: contract_calls indeksləri   // v2: payments.odemeTarixi indeksi; v4: contracts.statusId, lookup_values.typeId indeksləri
+const SCOPE_SCHEMA_VERSION = 'scope-v8';   // v8: warehouses.salespersonId indeksi, «Mal kateqoriyaları» sistem tipi
+// köhnə: 'scope-v7';   // v7: contracts.fieldSaleId, customers.fieldSaleId (sahə satışından yaranma)   // v6: contract_calls indeksləri   // v2: payments.odemeTarixi indeksi; v4: contracts.statusId, lookup_values.typeId indeksləri
 const USERS_SCHEMA_VERSION = 'users-v5';   // v5: users.sessVer (şifrə dəyişəndə köhnə sessiyalar bitir)
 // köhnə:    // v3: users.collectorId (istifadəçi ↔ təhsilatçı bağlantısı); v4: users.salespersonId (mobil satış)
 
@@ -24,6 +25,9 @@ function perm_screens() {
         'curators' => 'Kuratorlar',
         'lookups' => 'Köməkçi məlumatlar',
         'company-debts' => 'Şirkətin borcları',
+        'goods' => 'Anbar: Mallar',
+        'warehouses' => 'Anbar: Anbarlar',
+        'suppliers' => 'Anbar: Təchizatçılar',
         'customers' => 'Müştərilər',
         'contracts' => 'Müqavilələr',
         'payments' => 'Ödənişlər',
@@ -91,6 +95,10 @@ function perm_screen_needs() {
         'lookups' => ['lookup_types' => 'full', 'lookup_values' => 'full'],
         // Şirkətin borcları — müqaviləyə bağlı deyil, əhatə yoxdur
         'company-debts' => ['company_debts' => 'full', 'company_debt_ops' => 'full'],
+        // Anbar kitabçaları (QAYDALAR 65) — müqaviləyə bağlı deyil, əhatə yoxdur. Mal kartında kateqoriya siyahısı, anbarda satıcı adları
+        'goods' => ['goods' => 'full', 'lookup_types' => 'ref', 'lookup_values' => 'ref'],
+        'warehouses' => ['warehouses' => 'full', 'salespeople' => 'ref'],
+        'suppliers' => ['suppliers' => 'full'],
         'customers' => ['customers' => 'full'],
         'contracts' => ['contracts' => 'full', 'customers' => 'ref', 'salespeople' => 'ref', 'collectors' => 'ref', 'curators' => 'ref', '@sums' => 1, '@cpay' => 1, 'lookup_types' => 'ref', 'lookup_values' => 'ref'],
         'payments' => ['contracts' => 'ref', 'customers' => 'ref', 'collectors' => 'ref', 'payments' => 'full', '@sums' => 1, '@cpay' => 1, 'lookup_types' => 'ref', 'lookup_values' => 'ref'],
@@ -548,6 +556,7 @@ function authz_scope_write_denied($pdo, $ctx, $col, $method, $id, $body) {
         return ($cid !== false && authz_contract_visible($pdo, $ctx, $cid)) ? '' : $outMsg;
     }
     if ($col === 'company_debts' || $col === 'company_debt_ops') return '';   // şirkətin borcları — əhatə yoxdur
+    if (isset(INV_COLS[$col])) return '';   // anbar kitabçaları — əhatə yoxdur (QAYDALAR 65)
     if ($col === 'lookup_types' || $col === 'lookup_values') return '';   // köməkçi məlumatlar müqaviləyə bağlı deyil — əhatə yoxdur
     if ($col === 'collector_reports') return '';   // müqaviləyə bağlı deyil — əhatə yoxdur (Satıcılar/Müştərilər kimi yalnız ekran hüququ)
     // salespeople, collectors, curators: əhatəli istifadəçi yenisini yarada bilməz, yalnız öz əhatəsindəkini dəyişə bilər
@@ -604,6 +613,7 @@ function ensure_scope_columns($pdo) {
     add_index_if_missing($pdo, 'contracts', 'statusId');   // statussuz müqavilə yoxlaması (hər girişdə), status filtri
     add_index_if_missing($pdo, 'lookup_values', 'typeId');
     add_index_if_missing($pdo, 'company_debt_ops', 'debtId');
+    add_index_if_missing($pdo, 'warehouses', 'salespersonId');   // satıcının anbarı
     add_index_if_missing($pdo, 'contract_calls', 'contractId');   // müqavilənin zəngləri, son zəng
     add_index_if_missing($pdo, 'contract_calls', 'zengVaxti');    // tarixçə / hesabat: tarix intervalı
     lookup_seed($pdo);   // sistem tipləri (statuslar, zəng nəticələri) — yalnız çatışmayanlar
@@ -763,6 +773,7 @@ function collector_report_prepare($pdo, $body, $old, $id) {
 
 require_once __DIR__ . '/lookups.php';   // köməkçi məlumatlar + müqavilə statusu qaydaları
 require_once __DIR__ . '/company-debts.php';   // şirkətin borcları
+require_once __DIR__ . '/anbar.php';   // anbar kitabçaları: mallar, anbarlar, təchizatçılar (QAYDALAR 65)
 require_once __DIR__ . '/calls.php';
 require_once __DIR__ . '/periods.php';
 require_once __DIR__ . '/sms.php';   // SMS (SmileSMS): şablon, qadağa, göndərmə, log (QAYDALAR 42)   // hesabat ayları, ayın bağlanması və kilid (QAYDALAR 40)

@@ -98,6 +98,7 @@ function audit_entity_name($col) {
         'lookup_types' => 'Köməkçi məlumat tipi', 'lookup_values' => 'Köməkçi məlumat dəyəri',
         'company_debts' => 'Şirkət borcu', 'company_debt_ops' => 'Şirkət borcu əməliyyatı',
         'contract_calls' => 'Zəng',
+        'goods' => 'Mal', 'warehouses' => 'Anbar', 'suppliers' => 'Təchizatçı',
     ];
     return $m[$col] ?? $col;
 }
@@ -124,6 +125,9 @@ function audit_field_label($col, $field) {
         'zengVaxti' => 'Zəng vaxtı', 'userId' => 'Əməkdaş (id)', 'userName' => 'Əməkdaş', 'kime' => 'Kimə', 'elaqeNeticeId' => 'Əlaqə nəticəsi',
         'danisiqNeticeId' => 'Danışığın nəticəsi', 'vedMeblag' => 'Vəd məbləği', 'vedTarix' => 'Vəd tarixi', 'novbetiZeng' => 'Növbəti zəng',
         'snQaliq' => 'Qalıq borc (zəng anı)', 'snQrafik' => 'Qrafik borcu (zəng anı)', 'snGecikme' => 'Gecikmə, ay (zəng anı)', 'snStatusId' => 'Status (zəng anı)',
+        'kateqoriyaId' => 'Kateqoriya', 'vahid' => 'Vahid', 'satisQiymeti' => 'Satış qiyməti', 'barkod' => 'Barkod',
+        'imeiVar' => 'IMEI / seriya xanası', 'xidmet' => 'Xidmət (mayasız)', 'unvan' => 'Ünvan', 'mesulSexs' => 'Məsul şəxs',
+        'voen' => 'VÖEN', 'telefon' => 'Telefon',
         'qrafikAyIndex' => 'Qrafik ayı (№)', 'qrafikAyLabel' => 'Qrafik ayı', 'emeliyyatNovu' => 'Əməliyyat növü',
     ];
     if ($col === 'payments' && $field === 'meblag') return 'Məbləğ';
@@ -195,6 +199,10 @@ function audit_entity_label($pdo, $col, $rowOut) {
         return audit_cut('Müqavilə ' . audit_contract_label($pdo, $rowOut['contractId'] ?? '') . ' — ' . audit_date(substr((string) ($rowOut['zengVaxti'] ?? ''), 0, 10)), 250);
     }
     if ($col === 'lookup_types' || $col === 'company_debts') { return audit_cut(audit_str($rowOut['ad'] ?? ''), 250); }
+    if (isset(INV_COLS[$col])) {   // anbar kitabçaları: «ad (kod)»
+        $k = audit_str($rowOut['kod'] ?? '');
+        return audit_cut(audit_str($rowOut['ad'] ?? '') . ($k !== '' ? ' (' . $k . ')' : ''), 250);
+    }
     if ($col === 'company_debt_ops') {
         $st = $pdo->prepare("SELECT ad FROM company_debts WHERE id = ?");
         $st->execute([(string) ($rowOut['debtId'] ?? '')]);
@@ -257,6 +265,9 @@ function audit_display($pdo, $col, $field, $type, $value) {
     if ($col === 'contract_calls' && $field === 'kime') return CALL_TARGETS[$value] ?? (string) $value;
     if ($col === 'contract_calls' && $field === 'zengVaxti') return audit_date(substr((string) $value, 0, 10)) . ' ' . substr((string) $value, 11, 5);
     if ($field === 'typeId') return audit_ref_label($pdo, 'lookup_types', $value);
+    if ($field === 'kateqoriyaId') return audit_ref_label($pdo, 'lookup_values', $value);
+    if ($col === 'warehouses' && $field === 'nov') return INV_WH_TYPES[$value] ?? (string) $value;
+    if (isset(INV_COLS[$col]) && in_array($field, ['aktiv', 'imeiVar', 'xidmet'], true)) return ((int) $value) ? 'bəli' : 'xeyr';
     if ($col === 'company_debts' && $field === 'tip') return CD_TYPES[$value] ?? (string) $value;
     if ($col === 'company_debts' && $field === 'veziyyet') return $value === 'bagli' ? 'Bağlı' : 'Aktiv';
     if ($col === 'company_debt_ops' && $field === 'nov') return CD_OPS[$value] ?? (string) $value;

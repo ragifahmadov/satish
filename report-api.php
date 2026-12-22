@@ -53,6 +53,8 @@ $REPORT_SCREENS = [
     'collector-plan' => 'report-collector-plan',   // Hesabat: Təhsilatçılar üzrə plan (əvvəl «Təhsilatçı hesabatları» ekranının tabı idi)
     'dashboard' => 'dashboard',
     'period-summary' => 'report-period-summary',
+    'stock-balance' => 'report-stock',        // Hesabat: Anbar qalıqları (QAYDALAR 66) — müqaviləyə bağlı deyil, əhatə yoxdur
+    'stock-moves' => 'report-stock-moves',    // Hesabat: Mal hərəkəti (QAYDALAR 66)
     'daily-payments' => 'report-daily-payments',   // Hesabat: Gündəlik ödənişlər (təhsilatçılar üzrə) — QAYDALAR 63   // Hesabat: Ayın yekunu + ayların müqayisəsi (QAYDALAR 61)   // İdarə paneli: bütün kartlar bir sorğuda (QAYDALAR 60) — müqavilə/müştəri siyahısı brauzerə yüklənmir
 ];
 
@@ -116,6 +118,82 @@ if ($report === 'dashboard') {
    (Təhsilat hesabatının «Toplanmış»ı ilə eyni: geri qaytarma və endirim xaric; ilkin ödəniş daxil deyil). Əhatə — authz_payment_collector_scope.
    Sütunlar: dövrdə işləyən təhsilatçılar (işə qəbul ≤ son, işdən çıxma boş və ya ≥ başlanğıc; əhatəli istifadəçidə — əhatədəki təhsilatçılar)
    + dövrdə ödənişi olan digərləri («left») + «Təyin olunmayıb» (yalnız ödəniş varsa). collector = uuid | __none__ (boş = hamısı). */
+/* ---------- Anbar qalıqları (QAYDALAR 66) ----------
+   date (günün sonuna), warehouse (boş = hamısı). Say — reyestrdən (anbar × mal); orta maya MAL ÜZRƏ BİR (bütün anbarlar: Σ maya ÷ Σ say);
+   dəyər = say × orta maya. Cavab: goods (adlar), warehouses, cells [{g, w, q}], avg {g: orta maya}. */
+if ($report === 'stock-balance') {
+    $date = report_date_param('date');
+    $wh = (string) ($_GET['warehouse'] ?? '');
+    $avg = [];
+    $st = $pdo->prepare("SELECT goodsId, SUM(say) AS q, SUM(maya) AS c FROM stock_moves WHERE tarix <= ? GROUP BY goodsId");
+    $st->execute([$date]);
+    foreach ($st->fetchAll() as $r) { $avg[$r['goodsId']] = (float) $r['q'] > STOCK_EPS ? round((float) $r['c'] / (float) $r['q'], 4) : 0; }
+    $sql = "SELECT warehouseId, goodsId, SUM(say) AS q FROM stock_moves WHERE tarix <= ?" . ($wh !== '' ? " AND warehouseId = ?" : '') . " GROUP BY warehouseId, goodsId";
+    $st = $pdo->prepare($sql);
+    $st->execute($wh !== '' ? [$date, $wh] : [$date]);
+    $cells = []; $gIds = [];
+    foreach ($st->fetchAll() as $r) {
+        if (abs((float) $r['q']) <= STOCK_EPS) continue;
+        $cells[] = ['g' => $r['goodsId'], 'w' => $r['warehouseId'], 'q' => round((float) $r['q'], 3)];
+        $gIds[$r['goodsId']] = 1;
+    }
+    $goods = [];
+    foreach ($pdo->query("SELECT id, kod, ad, kateqoriyaId, vahid, aktiv FROM goods WHERE xidmet = 0 OR xidmet IS NULL")->fetchAll() as $g) {
+        $goods[] = ['id' => $g['id'], 'kod' => (string) $g['kod'], 'ad' => (string) $g['ad'], 'kat' => (string) $g['kateqoriyaId'], 'vahid' => (string) $g['vahid'], 'aktiv' => (int) $g['aktiv']];
+    }
+    $whs = [];
+    foreach ($pdo->query("SELECT id, ad, nov, aktiv FROM warehouses ORDER BY ad")->fetchAll() as $w) { $whs[] = ['id' => $w['id'], 'ad' => $w['ad'], 'nov' => $w['nov'], 'aktiv' => (int) $w['aktiv']]; }
+    $avgOut = [];
+    foreach ($avg as $g => $a) { $avgOut[$g] = $a; }
+    report_timing_header($t0, $tm);
+    echo json_encode(['date' => $date, 'warehouse' => $wh, 'goods' => $goods, 'warehouses' => $whs, 'cells' => $cells, 'avg' => (object) $avgOut], JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
+/* ---------- Mal hərəkəti (QAYDALAR 66) ----------
+   from–to (≤ 1 il), warehouse (boş = hamısı), goods (boş = hamısı). Hər (anbar, mal): əvvələ qalıq, giriş, çıxış, sona qalıq — say və maya
+   (reyestrdəki maya: mədaxil/ilkin — sənədin məbləği, köçürmə — orta maya ilə). + dövrün hərəkətləri (sənədlə, ≤ 5000). */
+if ($report === 'stock-moves') {
+    $from = report_date_param('from');
+    $to = report_date_param('to');
+    if ($from > $to) fail(400, 'Başlanğıc tarixi sondan böyük ola bilməz');
+    if ((new DateTime($from))->modify('+1 year') <= new DateTime($to)) fail(400, 'Dövr 1 ildən uzun ola bilməz');
+    $wh = (string) ($_GET['warehouse'] ?? ''); $gd = (string) ($_GET['goods'] ?? '');
+    $w = []; $p = [];
+    if ($wh !== '') { $w[] = 'm.warehouseId = ?'; $p[] = $wh; }
+    if ($gd !== '') { $w[] = 'm.goodsId = ?'; $p[] = $gd; }
+    $ws = $w ? ' AND ' . implode(' AND ', $w) : '';
+    $st = $pdo->prepare("SELECT m.warehouseId AS w, m.goodsId AS g,
+            SUM(CASE WHEN m.tarix < ? THEN m.say ELSE 0 END) AS oq, SUM(CASE WHEN m.tarix < ? THEN m.maya ELSE 0 END) AS oc,
+            SUM(CASE WHEN m.tarix >= ? AND m.say > 0 THEN m.say ELSE 0 END) AS iq, SUM(CASE WHEN m.tarix >= ? AND m.say > 0 THEN m.maya ELSE 0 END) AS ic,
+            SUM(CASE WHEN m.tarix >= ? AND m.say < 0 THEN -m.say ELSE 0 END) AS xq, SUM(CASE WHEN m.tarix >= ? AND m.say < 0 THEN -m.maya ELSE 0 END) AS xc
+        FROM stock_moves m WHERE m.tarix <= ?$ws GROUP BY m.warehouseId, m.goodsId");
+    $st->execute(array_merge([$from, $from, $from, $from, $from, $from, $to], $p));
+    $rows = [];
+    foreach ($st->fetchAll() as $r) {
+        $o = ['w' => $r['w'], 'g' => $r['g'], 'oq' => round((float) $r['oq'], 3), 'oc' => round((float) $r['oc'], 2), 'iq' => round((float) $r['iq'], 3), 'ic' => round((float) $r['ic'], 2),
+            'xq' => round((float) $r['xq'], 3), 'xc' => round((float) $r['xc'], 2)];
+        $o['cq'] = round($o['oq'] + $o['iq'] - $o['xq'], 3); $o['cc'] = round($o['oc'] + $o['ic'] - $o['xc'], 2);
+        if (abs($o['oq']) <= STOCK_EPS && abs($o['iq']) <= STOCK_EPS && abs($o['xq']) <= STOCK_EPS) continue;
+        $rows[] = $o;
+    }
+    $st = $pdo->prepare("SELECT m.tarix, m.warehouseId AS w, m.goodsId AS g, m.say, m.maya, d.id AS docId, d.nov, d.nomre, d.supplierId, d.warehouseId AS dw, d.fromWarehouseId AS dfw
+        FROM stock_moves m JOIN stock_docs d ON d.id = m.docId WHERE m.tarix >= ? AND m.tarix <= ?$ws ORDER BY m.tarix, m.seq LIMIT 5000");
+    $st->execute(array_merge([$from, $to], $p));
+    $moves = [];
+    foreach ($st->fetchAll() as $r) {
+        $moves[] = ['d' => $r['tarix'], 'w' => $r['w'], 'g' => $r['g'], 'q' => round((float) $r['say'], 3), 'c' => round((float) $r['maya'], 2), 'doc' => $r['docId'], 'nov' => $r['nov'], 'nomre' => $r['nomre'],
+            'other' => $r['nov'] === 'kocurme' ? ((float) $r['say'] < 0 ? $r['dw'] : $r['dfw']) : '', 'sup' => (string) $r['supplierId']];
+    }
+    $goods = [];
+    foreach ($pdo->query("SELECT id, kod, ad, vahid FROM goods")->fetchAll() as $g) { $goods[$g['id']] = ['kod' => (string) $g['kod'], 'ad' => (string) $g['ad'], 'vahid' => (string) $g['vahid']]; }
+    $whs = []; foreach ($pdo->query("SELECT id, ad FROM warehouses")->fetchAll() as $x) { $whs[$x['id']] = $x['ad']; }
+    $sups = []; foreach ($pdo->query("SELECT id, ad FROM suppliers")->fetchAll() as $x) { $sups[$x['id']] = $x['ad']; }
+    report_timing_header($t0, $tm);
+    echo json_encode(['from' => $from, 'to' => $to, 'rows' => $rows, 'moves' => $moves, 'truncated' => count($moves) >= 5000, 'goods' => (object) $goods, 'warehouses' => (object) $whs, 'suppliers' => (object) $sups], JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
 if ($report === 'daily-payments') {
     // Bölgü (QAYDALAR 64): day — günlər (from, to); cal — təqvim ayları (mfrom, mto = YYYY-MM, ≤ 12; gələcək aylar boş sətir);
     // per — hesabat ayları (pfrom, pto = ay id-ləri, ≤ 12; açıq ay — bu günə). Xanalar gün üzrə yığılır, sonra ay sətirlərinə toplanır.

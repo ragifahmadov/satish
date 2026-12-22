@@ -30,6 +30,9 @@ if (!isset($SCHEMA[$col])) {
     fail(404, 'Naməlum bölmə: ' . $col);
 }
 $schema = $SCHEMA[$col];
+if (strpos($col, 'stock_') === 0) {   // anbar sənədləri yalnız stock-api.php ilə (sətirlər + təsdiq bir əməliyyatdır) — QAYDALAR 66
+    fail(403, 'Anbar sənədləri yalnız «Anbar: Sənədlər» ekranından.');
+}
 
 try {
     $pdo = get_pdo();

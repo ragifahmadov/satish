@@ -420,6 +420,17 @@ try {
         . ', kateqoriya tipi: ' . (inv_category_type_id($pdo) !== '' ? 'var' : 'YOXDUR');
     if (inv_category_type_id($pdo) === '') $invOk = false;
 } catch (Throwable $e) { $invOk = false; $invMsg = $e->getMessage(); }
+t('Anbar sənədləri: ekran və hesabat açarları + «təsdiqi ləğv» əlavə hüququ; api.php stock_* cədvəllərini açmır (oxuma səviyyəsi yoxdur)',
+    isset(perm_screens()['stock-docs'], perm_screens()['report-stock'], perm_screens()['report-stock-moves'], perm_extras()['stock-unpost'])
+    && authz_read_tier(mk(['stock-docs' => 3]), 'stock_docs') === null && authz_read_tier(mk(['stock-docs' => 1]), 'goods') === 'ref' && authz_read_tier(mk(['report-stock' => 1]), 'warehouses') === 'ref');
+$stOk = true; $stMsg = '';
+try {
+    $stMsg = 'sənəd: ' . (int) $pdo->query("SELECT COUNT(*) FROM stock_docs")->fetchColumn() . ', hərəkət: ' . (int) $pdo->query("SELECT COUNT(*) FROM stock_moves")->fetchColumn();
+    $pdo->query("SELECT warehouseId, goodsId, SUM(say), SUM(maya) FROM stock_moves GROUP BY warehouseId, goodsId")->fetchAll();
+    $neg = (int) $pdo->query("SELECT COUNT(*) FROM (SELECT warehouseId, goodsId, SUM(say) s FROM stock_moves GROUP BY warehouseId, goodsId) x WHERE s < -0.0005")->fetchColumn();
+    if ($neg > 0) { $stOk = false; $stMsg .= ', MƏNFİ QALIQ: ' . $neg; }
+} catch (Throwable $e) { $stOk = false; $stMsg = $e->getMessage(); }
+t('Anbar sənədləri: cədvəllər bazada, mənfi qalıq yoxdur (' . $stMsg . ')', $stOk);
 t('Anbar: cədvəllər bazada yaradılıb, «Mal kateqoriyaları» tipi var (' . $invMsg . ')', $invOk);
 
 /* ---------- nəticə ---------- */

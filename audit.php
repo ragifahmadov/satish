@@ -98,7 +98,7 @@ function audit_entity_name($col) {
         'lookup_types' => 'Köməkçi məlumat tipi', 'lookup_values' => 'Köməkçi məlumat dəyəri',
         'company_debts' => 'Şirkət borcu', 'company_debt_ops' => 'Şirkət borcu əməliyyatı',
         'contract_calls' => 'Zəng',
-        'goods' => 'Mal', 'warehouses' => 'Anbar', 'suppliers' => 'Təchizatçı',
+        'goods' => 'Mal', 'warehouses' => 'Anbar', 'suppliers' => 'Təchizatçı', 'stock_docs' => 'Anbar sənədi',
     ];
     return $m[$col] ?? $col;
 }

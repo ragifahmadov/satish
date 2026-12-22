@@ -374,7 +374,10 @@ const SCREENS=[
   {group:'stock',label:'Anbar',icon:'box',children:[
     {id:'goods',label:'Mallar',icon:'box'},
     {id:'warehouses',label:'Anbarlar',icon:'box'},
-    {id:'suppliers',label:'Təchizatçılar',icon:'box'}]},
+    {id:'suppliers',label:'Təchizatçılar',icon:'box'},
+    {id:'stock-docs',label:'Anbar sənədləri',icon:'box'},
+    {id:'report-stock',label:'Anbar qalıqları',icon:'box'},
+    {id:'report-stock-moves',label:'Mal hərəkəti',icon:'box'}]},
   {group:'sms',label:'SMS',icon:'phone',children:[
     {id:'sms-templates',label:'SMS şablonları',icon:'phone'},
     {id:'sms-bans',label:'SMS qadağaları',icon:'phone'},
@@ -400,7 +403,7 @@ function screenAllowed(id){
   return can(id,1);
 }
 function pickInitialScreen(){
-  const order=['dashboard','contracts','customers','payments','debt-inquiry','calls','reports','salespeople','collectors','curators','reassign','reassign-curator','lookups','company-debts','goods','warehouses','suppliers'];
+  const order=['dashboard','contracts','customers','payments','debt-inquiry','calls','reports','salespeople','collectors','curators','reassign','reassign-curator','lookups','company-debts','goods','warehouses','suppliers','stock-docs','report-stock','report-stock-moves'];
   return order.find(screenAllowed)||null;
 }
 
@@ -617,6 +620,9 @@ const SCREEN_DEPS={
   goods:['goods','lookup_types','lookup_values'],   // anbar kitabçaları (QAYDALAR 65)
   warehouses:['warehouses','salespeople'],
   suppliers:['suppliers'],
+  'stock-docs':['goods','warehouses','suppliers'],   // sənədlər stock-api.php-dən (QAYDALAR 66)
+  'report-stock':['warehouses','lookup_types','lookup_values'],
+  'report-stock-moves':['warehouses','goods'],
   customers:['customers'],
   contracts:['contracts','customers','salespeople','collectors','curators','paymentSums','lookup_types','lookup_values'],
   payments:['periods','contracts','customers','collectors','paymentSums','lookup_types','lookup_values'],
@@ -716,6 +722,9 @@ async function renderScreen(){
     case 'lookups': return renderLookups();
     case 'company-debts': return renderCompanyDebts();
     case 'goods': case 'warehouses': case 'suppliers': return renderInv(currentScreen);
+    case 'stock-docs': return renderStockDocs();
+    case 'report-stock': return renderReportStock();
+    case 'report-stock-moves': return renderReportStockMoves();
     case 'customers': return renderCustomers();
     case 'contracts': return renderContracts();
     case 'payments': return renderPayments();
@@ -823,7 +832,7 @@ const SIMPLE_META={
   curators:{title:'Kuratorlar',singular:'kurator',col:'curators'},
 };
 const PAGE_SIZE=5; // siyahı ekranları ilkin açılanda 5 sətir göstərir
-const pageNum={salespeople:1,collectors:1,curators:1,customers:1,contracts:1,'report-overdue':1,'report-collections':1,'report-contracts':1,'report-debtor-sales':1,'report-monthly-plan':1,'report-debt-payments':1,'calls':1,'report-calls':1,'report-closing':1,'report-discounts':1,'report-sms':1,'field-sales-review':1,'sms-bulk':1,'audit-log':1,'report-risky-nofin':1,goods:1,warehouses:1,suppliers:1};
+const pageNum={salespeople:1,collectors:1,curators:1,customers:1,contracts:1,'report-overdue':1,'report-collections':1,'report-contracts':1,'report-debtor-sales':1,'report-monthly-plan':1,'report-debt-payments':1,'calls':1,'report-calls':1,'report-closing':1,'report-discounts':1,'report-sms':1,'field-sales-review':1,'sms-bulk':1,'audit-log':1,'report-risky-nofin':1,goods:1,warehouses:1,suppliers:1,'stock-docs':1};
 function paginateArr(array, key, size){
   size=size||PAGE_SIZE;
   const total=array.length;
@@ -1722,6 +1731,361 @@ async function invImpCommit(){
   catch(e){ err.textContent=e.message; err.style.display='block'; return; }
   invImpRender();
   if(currentScreen===invImp.kind) refreshInv(invImp.kind);
+}
+
+/* ============ ANBAR: sənədlər, qalıq, mal hərəkəti (QAYDALAR 66) ============
+   Sənədlər stock-api.php ilə (yoxlama, təsdiq, mənfi qalıq qadağası, orta maya — SERVERDƏ). Hesabatlar report-api.php-dən, «Axtar» qaydası ilə. */
+const ST_TYPES={ilkin:'İlkin qalıq', medaxil:'Mədaxil', kocurme:'Köçürmə'};
+const ST_TYPE_TAG={ilkin:'tag-purple', medaxil:'tag-green', kocurme:'tag-blue'};
+function fmtQty(n){ n=Number(n)||0; return n.toLocaleString('az-AZ',{minimumFractionDigits:0,maximumFractionDigits:3}); }
+function stWhName(id){ const w=id?byId(state.warehouses||[],id):null; return w?w.ad:(id?'(tapılmadı)':''); }
+function stSupName(id){ const s=id?byId(state.suppliers||[],id):null; return s?s.ad:''; }
+function stGoodsLabel(g){ return g?(g.kod?g.kod+' — '+g.ad:g.ad):''; }
+let sdFilters={nov:'',status:'',from:'',to:'',warehouse:'',q:''};
+let sdR={rows:[], loading:false, err:'', req:0};
+let sdQTimer=null;
+async function sdLoad(){
+  const my=++sdR.req; sdR.loading=true; sdR.err='';
+  const p=new URLSearchParams({op:'list'}); Object.entries(sdFilters).forEach(([k,v])=>{ if(v) p.set(k,v); });
+  try{ const r=await fetch('stock-api.php?'+p.toString()); if(!r.ok) throw new Error(await readErr(r,'Yükləmə xətası')); const j=await r.json(); if(my!==sdR.req) return; sdR.rows=j.rows||[]; }
+  catch(e){ if(my!==sdR.req) return; sdR.err=e.message; sdR.rows=[]; }
+  sdR.loading=false; refreshStockDocs();
+}
+function sdAmount(d){ return d.nov==='kocurme'?(d.status==='posted'?Number(d.mayaSum)||0:null):Number(d.cemMebleg)||0; }
+const SD_COLUMNS=[
+  {xl:'Tarix', type:'date', width:12, val:d=>d.tarix},
+  {xl:'Sənəd №', type:'text', width:12, val:d=>d.nomre},
+  {xl:'Növ', type:'text', width:13, val:d=>ST_TYPES[d.nov]||d.nov},
+  {xl:'Anbar (haradan)', type:'text', width:24, val:d=>d.nov==='kocurme'?stWhName(d.fromWarehouseId):''},
+  {xl:'Anbar (haraya)', type:'text', width:24, val:d=>stWhName(d.warehouseId)},
+  {xl:'Təchizatçı', type:'text', width:24, val:d=>stSupName(d.supplierId)},
+  {xl:'Təchizatçının sənədi', type:'text', width:16, val:d=>d.supplierDocNo||''},
+  {xl:'Sətir sayı', type:'int', width:10, val:d=>Number(d.lineCount)||0},
+  {xl:'Say (cəmi)', type:'qty', width:12, val:d=>Number(d.cemSay)||0},
+  {xl:'Məbləğ / maya', type:'money', width:14, val:d=>sdAmount(d)},
+  {xl:'Vəziyyət', type:'text', width:13, val:d=>d.status==='posted'?'Təsdiqlənib':'Qaralama'},
+  {xl:'Təsdiqləyən', type:'text', width:14, val:d=>d.postedBy||''},
+  {xl:'Qeyd', type:'text', width:30, val:d=>d.qeyd||''},
+];
+function sdFilterDescription(){
+  const f=sdFilters, out=[];
+  if(f.nov) out.push({l:'Növ',v:ST_TYPES[f.nov]}); if(f.status) out.push({l:'Vəziyyət',v:f.status==='posted'?'Təsdiqlənib':'Qaralama'});
+  if(f.from) out.push({l:'Tarixdən',v:fmtDate(f.from)}); if(f.to) out.push({l:'Tarixədək',v:fmtDate(f.to)});
+  if(f.warehouse) out.push({l:'Anbar',v:stWhName(f.warehouse)}); if(f.q) out.push({l:'Axtarış',v:f.q});
+  return out;
+}
+function refreshStockDocs(){
+  const tb=document.getElementById('sd-tbody'); if(!tb) return;
+  if(sdR.err){ tb.innerHTML=`<tr><td colspan="9" class="empty" style="color:var(--red);">${esc(sdR.err)}</td></tr>`; return; }
+  const rows=sdR.rows, {pageRows, totalPages, total}=paginateArr(rows, 'stock-docs');
+  tb.innerHTML=pageRows.length?pageRows.map(d=>`<tr class="clickable" data-action="sd-open" data-id="${d.id}">
+      <td>${fmtDate(d.tarix)}</td><td><strong>${esc(d.nomre)}</strong></td><td><span class="tag ${ST_TYPE_TAG[d.nov]||'tag-gray'}">${ST_TYPES[d.nov]||esc(d.nov)}</span></td>
+      <td>${d.nov==='kocurme'?esc(stWhName(d.fromWarehouseId))+' → ':''}${esc(stWhName(d.warehouseId))}</td>
+      <td>${d.supplierId?esc(stSupName(d.supplierId)):invDash}${d.supplierDocNo?`<div class="muted" style="font-size:12px;">${esc(d.supplierDocNo)}</div>`:''}</td>
+      <td class="num">${Number(d.lineCount)||0}</td><td class="num">${fmtQty(d.cemSay)}</td>
+      <td class="num">${sdAmount(d)==null?invDash:fmtMoney(sdAmount(d))}</td>
+      <td>${d.status==='posted'?'<span class="tag tag-green">təsdiqlənib</span>':'<span class="tag tag-amber">qaralama</span>'}</td></tr>`).join('')
+    :`<tr><td colspan="9" class="empty" style="padding:40px;">${sdR.loading?'Yüklənir…':'Sənəd yoxdur'}</td></tr>`;
+  document.getElementById('pagination-stock-docs').innerHTML=paginationHtml('stock-docs', totalPages, total);
+  const eb=document.getElementById('export-btn'); if(eb){ eb.disabled=!rows.length; eb.textContent=rows.length?('Excelə yüklə — '+rows.length+' sətir'):'Excelə yüklə'; }
+}
+function renderStockDocs(){
+  const f=sdFilters, o=(v,l,sel)=>`<option value="${esc(v)}"${sel===v?' selected':''}>${esc(l)}</option>`;
+  const whs=(state.warehouses||[]).slice().sort((a,b)=>String(a.ad).localeCompare(String(b.ad),'az'));
+  setContent(`
+    <div class="topbar">
+      <div><h1>Anbar sənədləri</h1><div class="sub">İlkin qalıq, mədaxil, köçürmə. Qaralama qalığa təsir etmir — «Təsdiqlə» ilə qalığa yazılır.</div></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;">
+        ${isAdmin()?`<button class="btn btn-ghost" data-action="sd-import" title="1C «Себестоимость остатков» → hər anbar üçün qaralama «İlkin qalıq»">1C-dən ilkin qalıq</button>`:''}
+        ${canExtra('export')?`<button class="btn btn-ghost" id="export-btn" data-action="export-report" data-report="stock-docs" disabled>Excelə yüklə</button>`:''}
+        ${can('stock-docs',2)?Object.entries(ST_TYPES).map(([k,l])=>`<button class="btn ${k==='medaxil'?'btn-primary':'btn-ghost'}" data-action="sd-new" data-nov="${k}">${ICONS.plus}&nbsp; ${l}</button>`).join(''):''}
+      </div>
+    </div>
+    <div class="card" style="padding:12px 16px;margin-bottom:12px;"><div class="filters">
+      <div class="field"><label>Növ</label><select data-sdfilter="nov">${o('','Hamısı',f.nov)}${Object.entries(ST_TYPES).map(([k,l])=>o(k,l,f.nov)).join('')}</select></div>
+      <div class="field"><label>Vəziyyət</label><select data-sdfilter="status">${o('','Hamısı',f.status)}${o('draft','Qaralama',f.status)}${o('posted','Təsdiqlənib',f.status)}</select></div>
+      <div class="field"><label>Tarixdən</label><input type="date" data-sdfilter="from" value="${esc(f.from)}"></div>
+      <div class="field"><label>Tarixədək</label><input type="date" data-sdfilter="to" value="${esc(f.to)}"></div>
+      <div class="field"><label>Anbar</label><select data-sdfilter="warehouse">${o('','Hamısı',f.warehouse)}${whs.map(w=>o(w.id,w.ad,f.warehouse)).join('')}</select></div>
+      <div class="field" style="min-width:200px;"><label>Axtarış</label><input type="search" data-sdq="1" placeholder="№, təchizatçının sənədi, qeyd" value="${esc(f.q)}"></div>
+    </div></div>
+    <div class="card"><div class="table-scroll"><table class="table-compact">
+      <thead><tr><th>Tarix</th><th>№</th><th>Növ</th><th>Anbar</th><th>Təchizatçı</th><th class="num">Sətir</th><th class="num">Say</th><th class="num">Məbləğ / maya</th><th>Vəziyyət</th></tr></thead>
+      <tbody id="sd-tbody"></tbody></table></div><div id="pagination-stock-docs"></div></div>`);
+  refreshStockDocs(); sdLoad();
+}
+// ---- sənəd forması ----
+let sdDoc=null;   // {id?, nov, status, tarix, warehouseId, fromWarehouseId, supplierId, supplierDocNo, qeyd, lines:[{goodsId, say, qiymet}], avail:{}}
+function sdGoodsChoices(){ return (state.goods||[]).filter(g=>Number(g.aktiv) && !Number(g.xidmet)).sort((a,b)=>String(a.ad).localeCompare(String(b.ad),'az')); }
+function sdGoodsByLabel(label){ const t=String(label||'').trim(); if(!t) return null; return sdGoodsChoices().find(g=>stGoodsLabel(g)===t) || null; }
+async function sdOpen(id){
+  try{ const r=await fetch('stock-api.php?op=get&id='+encodeURIComponent(id)); if(!r.ok) throw new Error(await readErr(r,'Sənəd açılmadı')); sdDoc=await r.json(); }
+  catch(e){ alert(e.message); return; }
+  sdDoc.avail={}; sdRenderForm(); if(sdDoc.nov==='kocurme') sdLoadAvail();
+}
+function sdNew(nov){
+  sdDoc={id:'', nov, status:'draft', nomre:'', tarix:bakuDateIso(), warehouseId:'', fromWarehouseId:'', supplierId:'', supplierDocNo:'', qeyd:'', lines:[{goodsId:'',say:'',qiymet:''}], avail:{}};
+  sdRenderForm();
+}
+function sdReadForm(){
+  const f=document.getElementById('sd-form'); if(!f || !sdDoc) return;
+  ['tarix','warehouseId','fromWarehouseId','supplierId','supplierDocNo','qeyd'].forEach(k=>{ if(f.elements[k]) sdDoc[k]=f.elements[k].value; });
+  sdDoc.lines=[...f.querySelectorAll('tr[data-ln]')].map(tr=>{
+    const g=sdGoodsByLabel(tr.querySelector('[name="g"]').value);
+    return {goodsId:g?g.id:(tr.dataset.gid&&stGoodsLabel(byId(state.goods,tr.dataset.gid))===tr.querySelector('[name="g"]').value?tr.dataset.gid:''), _label:tr.querySelector('[name="g"]').value,
+      say:tr.querySelector('[name="say"]').value, qiymet:tr.querySelector('[name="qiymet"]')?tr.querySelector('[name="qiymet"]').value:''};
+  });
+}
+function sdLineHtml(l, i, ro){
+  const g=l.goodsId?byId(state.goods||[],l.goodsId):null, label=l._label!=null?l._label:stGoodsLabel(g), isK=sdDoc.nov==='kocurme';
+  const sum=(Number(String(l.say).replace(',','.'))||0)*(Number(String(l.qiymet).replace(',','.'))||0);
+  const av=isK&&l.goodsId?sdDoc.avail[l.goodsId]:undefined;
+  return `<tr data-ln="${i}" data-gid="${esc(l.goodsId||'')}"><td class="num muted">${i+1}</td>
+    <td><input type="text" name="g" list="sd-goods" value="${esc(label)}" placeholder="Kod və ya ad yazın…" style="min-width:300px;"${ro?' disabled':''}></td>
+    <td><input type="number" name="say" step="0.001" min="0" value="${esc(l.say)}" style="width:100px;"${ro?' disabled':''}></td>
+    ${isK?`<td class="num muted" title="«Haradan» anbarında sənədin tarixinə qalıq">${av===undefined?'—':fmtQty(av)}</td>${sdDoc.status==='posted'?`<td class="num">${l.maya!=null?fmtMoney(l.maya):''}</td>`:''}`
+      :`<td><input type="number" name="qiymet" step="0.01" min="0" value="${esc(l.qiymet)}" style="width:110px;"${ro?' disabled':''}></td><td class="num" data-sum>${fmtMoney(l.mebleg!=null&&ro?l.mebleg:sum)}</td>`}
+    <td>${ro?'':`<button type="button" class="iconbtn" data-action="sd-line-del" data-i="${i}" title="Sətri sil">${ICONS.trash}</button>`}</td></tr>`;
+}
+function sdRenderForm(){
+  const d=sdDoc, ro=d.status==='posted' || !can('stock-docs',2), isK=d.nov==='kocurme', o=(v,l,sel)=>`<option value="${esc(v)}"${sel===v?' selected':''}>${esc(l)}</option>`;
+  const whs=(state.warehouses||[]).filter(w=>Number(w.aktiv) || w.id===d.warehouseId || w.id===d.fromWarehouseId).sort((a,b)=>String(a.ad).localeCompare(String(b.ad),'az'));
+  const whSel=(name,val,label)=>`<div class="field"><label>${label}</label><select name="${name}"${ro?' disabled':''}>${o('','— seçin —',val)}${whs.map(w=>o(w.id,w.ad+(w.nov==='satici'?' (satıcı)':'')+(Number(w.aktiv)?'':' (passiv)'),val)).join('')}</select></div>`;
+  const sups=(state.suppliers||[]).filter(s=>Number(s.aktiv)||s.id===d.supplierId).sort((a,b)=>String(a.ad).localeCompare(String(b.ad),'az'));
+  const tot=d.lines.reduce((t,l)=>{ const s=Number(String(l.say).replace(',','.'))||0; t.say+=s; t.sum+=ro&&l.mebleg!=null?Number(l.mebleg):s*(Number(String(l.qiymet).replace(',','.'))||0); t.maya+=Number(l.maya)||0; return t; },{say:0,sum:0,maya:0});
+  document.getElementById('modal-panel').innerHTML=`
+    <h2>${ST_TYPES[d.nov]} ${d.nomre?esc(d.nomre):'(yeni)'} ${d.status==='posted'?'<span class="tag tag-green" style="font-size:12px;vertical-align:middle;">təsdiqlənib</span>':'<span class="tag tag-amber" style="font-size:12px;vertical-align:middle;">qaralama</span>'}</h2>
+    ${d.status==='posted'?`<div class="muted" style="font-size:12px;margin:-6px 0 10px;">Təsdiqləyən: ${esc(d.postedBy||'')} · ${esc(d.postedAt?fmtBaku(d.postedAt):'')}. Dəyişmək üçün əvvəl təsdiqi ləğv edin.</div>`:''}
+    <form id="sd-form" autocomplete="off">
+      <div class="grid3">
+        <div class="field"><label>Tarix</label><input type="date" name="tarix" max="${bakuDateIso()}" value="${esc(d.tarix)}"${ro?' disabled':''}></div>
+        ${isK?whSel('fromWarehouseId',d.fromWarehouseId,'Haradan (anbar)')+whSel('warehouseId',d.warehouseId,'Haraya (anbar)'):whSel('warehouseId',d.warehouseId,'Anbar')}
+        ${d.nov==='medaxil'?`<div class="field"><label>Təchizatçı</label><select name="supplierId"${ro?' disabled':''}>${o('','— seçin —',d.supplierId)}${sups.map(s=>o(s.id,s.ad,d.supplierId)).join('')}</select></div>`:''}
+      </div>
+      ${d.nov==='medaxil'?`<div class="grid2"><div class="field"><label>Təchizatçının sənədi (qaimə №)</label><input type="text" name="supplierDocNo" maxlength="60" value="${esc(d.supplierDocNo||'')}"${ro?' disabled':''}></div><div></div></div>`:''}
+      <datalist id="sd-goods">${sdGoodsChoices().map(g=>`<option value="${esc(stGoodsLabel(g))}">`).join('')}</datalist>
+      <div style="max-height:46vh;overflow:auto;border:1px solid var(--border,#E3DDCB);border-radius:8px;margin-bottom:8px;"><table class="table-compact" id="sd-lines">
+        <thead><tr><th class="num">#</th><th>Mal</th><th>Say</th>${isK?`<th class="num">Qalıq (haradan)</th>${d.status==='posted'?'<th class="num">Maya</th>':''}`:`<th>${d.nov==='medaxil'?'Alış qiyməti':'Maya (vahid)'}</th><th class="num">Məbləğ</th>`}<th></th></tr></thead>
+        <tbody>${d.lines.map((l,i)=>sdLineHtml(l,i,ro)).join('')}</tbody></table></div>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;">
+        <div>${ro?'':'<button type="button" class="btn btn-ghost btn-sm" data-action="sd-line-add">+ Sətir</button>'}</div>
+        <div class="muted" id="sd-total" style="font-size:13px;">Sətir: <strong>${d.lines.length}</strong> · say: <strong>${fmtQty(tot.say)}</strong>${isK?(d.status==='posted'?` · maya: <strong>${fmtMoney(tot.maya)}</strong>`:''):` · məbləğ: <strong>${fmtMoney(tot.sum)}</strong>`}</div>
+      </div>
+      <div class="field"><label>Qeyd</label><textarea name="qeyd" rows="2"${ro?' disabled':''}>${esc(d.qeyd||'')}</textarea></div>
+      <div class="field-err" id="sd-err"></div>
+      <div class="modal-actions" style="justify-content:space-between;flex-wrap:wrap;">
+        <div style="display:flex;gap:8px;">
+          ${d.id?`<button type="button" class="btn btn-ghost admin-only" data-action="show-history" data-kind="stock_docs" data-id="${d.id}" data-title="${esc(ST_TYPES[d.nov]+' '+d.nomre)}">Tarixçə</button>`:''}
+          ${d.id&&canExtra('export')?`<button type="button" class="btn btn-ghost" data-action="export-report" data-report="stock-doc">Excel</button>`:''}
+          ${d.id&&d.status==='draft'&&can('stock-docs',3)?`<button type="button" class="btn btn-ghost" data-action="sd-delete" style="color:var(--red);">Sil</button>`:''}
+        </div>
+        <div style="display:flex;gap:8px;">
+          <button type="button" class="btn btn-ghost" data-action="close-modal">Bağla</button>
+          ${d.status==='posted'&&canExtra('stock-unpost')?`<button type="button" class="btn btn-ghost" data-action="sd-unpost">Təsdiqi ləğv et</button>`:''}
+          ${!ro?`<button type="button" class="btn btn-ghost" data-action="sd-save">Yadda saxla (qaralama)</button><button type="button" class="btn btn-primary" data-action="sd-post">Yadda saxla və təsdiqlə</button>`:''}
+        </div>
+      </div>
+    </form>`;
+  document.getElementById('modal-panel').classList.add('wide');
+  openModal();
+}
+function sdRecalcTotals(){
+  if(!sdDoc) return; sdReadForm();
+  const f=document.getElementById('sd-form'); if(!f) return;
+  f.querySelectorAll('tr[data-ln]').forEach(tr=>{ const c=tr.querySelector('[data-sum]'); if(c){ const s=Number(String(tr.querySelector('[name="say"]').value).replace(',','.'))||0, q=Number(String(tr.querySelector('[name="qiymet"]').value).replace(',','.'))||0; c.textContent=fmtMoney(s*q); } });
+  const t=sdDoc.lines.reduce((a,l)=>{ const s=Number(String(l.say).replace(',','.'))||0; a.say+=s; a.sum+=s*(Number(String(l.qiymet).replace(',','.'))||0); return a; },{say:0,sum:0});
+  const el=document.getElementById('sd-total'); if(el) el.innerHTML=`Sətir: <strong>${sdDoc.lines.length}</strong> · say: <strong>${fmtQty(t.say)}</strong>${sdDoc.nov==='kocurme'?'':` · məbləğ: <strong>${fmtMoney(t.sum)}</strong>`}`;
+}
+async function sdLoadAvail(){
+  if(!sdDoc || sdDoc.nov!=='kocurme' || !sdDoc.fromWarehouseId){ if(sdDoc) sdDoc.avail={}; return; }
+  try{ const r=await fetch('stock-api.php?op=avail&warehouse='+encodeURIComponent(sdDoc.fromWarehouseId)+'&date='+encodeURIComponent(sdDoc.tarix||bakuDateIso())); if(!r.ok) return; const j=await r.json(); sdDoc.avail=j.qty||{}; }catch(e){ return; }
+  document.querySelectorAll('#sd-lines tr[data-ln]').forEach(tr=>{ const l=sdDoc.lines[Number(tr.dataset.ln)]; const td=tr.children[3]; if(td&&l) td.textContent=l.goodsId&&sdDoc.avail[l.goodsId]!==undefined?fmtQty(sdDoc.avail[l.goodsId]):(l.goodsId?'0':'—'); });
+}
+function sdPayload(){
+  const d=sdDoc, err=document.getElementById('sd-err');
+  for(let i=0;i<d.lines.length;i++){ const l=d.lines[i]; if(!l.goodsId && String(l._label||'').trim()){ err.textContent=(i+1)+'-ci sətir: malı siyahıdan seçin («'+l._label+'» tapılmadı).'; err.style.display='block'; return null; } }
+  const lines=d.lines.filter(l=>l.goodsId || String(l.say).trim()).map(l=>({goodsId:l.goodsId, say:l.say, qiymet:l.qiymet}));
+  return {id:d.id||'', nov:d.nov, tarix:d.tarix, warehouseId:d.warehouseId, fromWarehouseId:d.fromWarehouseId, supplierId:d.supplierId, supplierDocNo:d.supplierDocNo, qeyd:d.qeyd, lines};
+}
+async function sdApi(op, body){
+  const r=await fetch('stock-api.php?op='+op,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  if(!r.ok) throw new Error(await readErr(r,'Server cavabı: '+r.status));
+  return r.json();
+}
+async function sdSave(post){
+  sdReadForm(); const err=document.getElementById('sd-err'); err.style.display='none';
+  const body=sdPayload(); if(!body) return;
+  try{
+    const saved=await sdApi('save', body); sdDoc=Object.assign(saved,{avail:sdDoc.avail||{}});
+    if(post){ const p=await sdApi('post',{id:saved.id}); sdDoc=Object.assign(p,{avail:{}}); }
+  }catch(e){ sdRenderForm(); const er=document.getElementById('sd-err'); er.textContent=e.message; er.style.display='block'; sdLoad(); return; }
+  sdRenderForm(); sdLoad();
+}
+async function sdUnpost(){
+  if(!sdDoc || !confirm('Təsdiq ləğv edilsin? Sənəd qaralamaya qayıdacaq, qalıq və maya yenidən hesablanacaq.')) return;
+  try{ const p=await sdApi('unpost',{id:sdDoc.id}); sdDoc=Object.assign(p,{avail:{}}); }catch(e){ const er=document.getElementById('sd-err'); er.textContent=e.message; er.style.display='block'; return; }
+  sdRenderForm(); sdLoad();
+}
+async function sdDelete(){
+  if(!sdDoc || !confirm('Qaralama silinsin? '+sdDoc.nomre)) return;
+  try{ await sdApi('delete',{id:sdDoc.id}); }catch(e){ const er=document.getElementById('sd-err'); er.textContent=e.message; er.style.display='block'; return; }
+  closeModal(); sdLoad();
+}
+// ---- 1C-dən ilkin qalıq (admin) ----
+let sdImp=null;
+function openSdImport(){
+  sdImp={file:null, res:null, done:null, show:'issues'};
+  document.getElementById('modal-panel').innerHTML=`
+    <h2>1C-dən ilkin qalıq</h2>
+    <div class="muted" style="font-size:13px;line-height:1.5;margin-bottom:10px;">1C: Склад → Отчеты → «Себестоимость остатков» (konkret tarixə, struktur <strong>Склад → Номенклатура</strong>, Код sütunu ilə) → .xlsx.
+      Hər anbar üçün <strong>qaralama</strong> «İlkin qalıq» sənədi yaranır — yoxlayıb əl ilə təsdiqləyin. Anbarlar və mallar əvvəlcə bazada olmalıdır. Mənfi maya qəbul edilmir.</div>
+    <div style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;margin-bottom:10px;">
+      <div class="field" style="margin:0;"><label>Fayl</label><input type="file" id="sd-imp-file" accept=".xlsx"></div>
+      <div class="field" style="margin:0;"><label>İlkin qalığın tarixi</label><input type="date" id="sd-imp-date" max="${bakuDateIso()}" value="${bakuDateIso()}"></div>
+      <button type="button" class="btn btn-primary" data-action="sd-imp-preview">Yoxla</button>
+    </div>
+    <div class="field-err" id="sd-imp-err"></div><div id="sd-imp-res"></div>
+    <div class="modal-actions"><button type="button" class="btn btn-ghost" data-action="close-modal">Bağla</button></div>`;
+  document.getElementById('modal-panel').classList.add('wide'); openModal();
+}
+async function sdImpSend(action){
+  const fd=new FormData(); fd.append('kind','balances'); fd.append('action',action); fd.append('file',sdImp.file); fd.append('tarix',document.getElementById('sd-imp-date').value||'');
+  const r=await fetch('goods-import-api.php',{method:'POST',body:fd}); if(!r.ok) throw new Error(await readErr(r,'Server cavabı: '+r.status)); return r.json();
+}
+async function sdImpPreview(){
+  const err=document.getElementById('sd-imp-err'), fi=document.getElementById('sd-imp-file'); err.style.display='none';
+  if(!fi.files||!fi.files[0]){ err.textContent='Faylı seçin (.xlsx).'; err.style.display='block'; return; }
+  sdImp.file=fi.files[0]; sdImp.done=null;
+  try{ sdImp.res=await sdImpSend('preview'); }catch(e){ err.textContent=e.message; err.style.display='block'; sdImp.res=null; }
+  sdImpRender();
+}
+function sdImpRender(){
+  const box=document.getElementById('sd-imp-res'); if(!box) return;
+  if(sdImp.done){ box.innerHTML=`<div class="banner" style="background:var(--green-bg,#E6F2EA);">Yaradıldı: ${sdImp.done.docs.map(d=>`<strong>${esc(d.nomre)}</strong> (${esc(d.ad)}, ${d.lines} sətir)`).join(', ')} — qaralama. «Anbar sənədləri»ndə yoxlayıb təsdiqləyin.</div>`; return; }
+  const r=sdImp.res; if(!r){ box.innerHTML=''; return; }
+  const ACT={ok:['Yazılacaq','tag-green'],warn:['Mayasız','tag-amber'],skip:['Buraxılır','tag-red']};
+  const shown=r.rows.filter(x=>sdImp.show==='all'||(sdImp.show==='issues'?x.act!=='ok':x.act===sdImp.show)).slice(0,1000);
+  const o=(v,l)=>`<option value="${v}"${sdImp.show===v?' selected':''}>${l}</option>`;
+  box.innerHTML=`<div class="kpis" style="grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px;">${['ok','warn','skip'].map(k=>`<div class="card kpi" style="padding:8px 12px;"><div class="lbl">${ACT[k][0]}</div><div class="val" style="font-size:18px;">${r.counts[k]}</div></div>`).join('')}</div>
+    ${r.warehouses.length?`<table class="table-compact" style="margin-bottom:10px;"><thead><tr><th>Anbar</th><th class="num">Mal</th><th class="num">Say</th><th class="num">Maya</th></tr></thead><tbody>${r.warehouses.map(w=>`<tr><td>${esc(w.ad)}</td><td class="num">${w.lines}</td><td class="num">${fmtQty(w.q)}</td><td class="num">${fmtMoney(w.c)}</td></tr>`).join('')}</tbody></table>`:''}
+    <div style="display:flex;gap:8px;align-items:center;margin-bottom:6px;"><label class="muted" style="font-size:12.5px;">Göstər:</label><select data-sdimp-show="1" style="max-width:220px;">${o('issues','Problemli sətirlər')}${o('ok','Yazılacaq')}${o('warn','Mayasız')}${o('skip','Buraxılır')}${o('all','Hamısı')}</select></div>
+    <div style="max-height:300px;overflow:auto;border:1px solid var(--border,#E3DDCB);border-radius:8px;"><table class="table-compact"><thead><tr><th class="num">Sətir</th><th>Nəticə</th><th>Anbar</th><th>Kod</th><th>Mal</th><th class="num">Say</th><th class="num">Maya</th><th>İzah</th></tr></thead>
+      <tbody>${shown.length?shown.map(x=>`<tr><td class="num muted">${x.n}</td><td><span class="tag ${ACT[x.act][1]}">${ACT[x.act][0]}</span></td><td>${esc(x.wh)}</td><td>${esc(x.kod)||invDash}</td><td>${esc(x.ad)}</td><td class="num">${x.q==null?'':fmtQty(x.q)}</td><td class="num">${x.c==null?'':fmtMoney(x.c)}</td><td class="muted" style="font-size:12px;">${esc(x.why)}</td></tr>`).join(''):'<tr><td colspan="8" class="empty">Sətir yoxdur</td></tr>'}</tbody></table></div>
+    <div style="display:flex;justify-content:flex-end;margin-top:10px;">${r.warehouses.length?`<button type="button" class="btn btn-primary" data-action="sd-imp-commit">${r.warehouses.length} qaralama sənəd yarat</button>`:'<span class="muted">Yazılacaq sətir yoxdur.</span>'}</div>`;
+}
+async function sdImpCommit(){
+  const err=document.getElementById('sd-imp-err'); err.style.display='none';
+  try{ sdImp.done=await sdImpSend('commit'); }catch(e){ err.textContent=e.message; err.style.display='block'; return; }
+  sdImpRender(); if(currentScreen==='stock-docs') sdLoad();
+}
+// ---- Hesabat: Anbar qalıqları ----
+let stbFilters, stbR={applied:null, data:null, loading:false, err:'', req:0, tab:'goods'};
+function resetStbFilters(){ stbFilters={date:bakuDateIso(), warehouse:'', kat:'', zero:''}; }
+resetStbFilters();
+function stbRows(){
+  const d=stbR.data; if(!d) return {goods:[], wh:[]};
+  const a=stbR.applied, gm={}; d.goods.forEach(g=>gm[g.id]=g); const wm={}; d.warehouses.forEach(w=>wm[w.id]=w);
+  const keep=g=>g && (!a.kat || (a.kat==='__none__'?!g.kat:g.kat===a.kat));
+  const avg=id=>Number(d.avg[id])||0;
+  const wh=d.cells.filter(c=>keep(gm[c.g])).map(c=>({w:c.w, wad:(wm[c.w]||{}).ad||'', g:gm[c.g], q:c.q, avg:avg(c.g), val:Math.round(c.q*avg(c.g)*100)/100}))
+    .sort((x,y)=>x.wad.localeCompare(y.wad,'az')||x.g.ad.localeCompare(y.g.ad,'az'));
+  const tot={}; wh.forEach(r=>{ tot[r.g.id]=(tot[r.g.id]||0)+r.q; });
+  let goods=d.goods.filter(g=>keep(g) && (tot[g.id] || (a.zero && Number(g.aktiv)))).map(g=>({g, q:Math.round((tot[g.id]||0)*1000)/1000, avg:avg(g.id), val:Math.round((tot[g.id]||0)*avg(g.id)*100)/100}))
+    .sort((x,y)=>x.g.ad.localeCompare(y.g.ad,'az'));
+  return {goods, wh};
+}
+const STB_G_COLS=[{xl:'Kod',type:'text',width:14,val:r=>r.g.kod},{xl:'Mal',type:'text',width:40,val:r=>r.g.ad},{xl:'Kateqoriya',type:'text',width:20,val:r=>invCatName(r.g.kat)},{xl:'Vahid',type:'text',width:8,val:r=>r.g.vahid},
+  {xl:'Say',type:'qty',width:12,val:r=>r.q},{xl:'Orta maya',type:'money',width:13,val:r=>r.avg},{xl:'Dəyər (maya ilə)',type:'money',width:16,val:r=>r.val}];
+const STB_W_COLS=[{xl:'Anbar',type:'text',width:24,val:r=>r.wad}].concat(STB_G_COLS);
+async function searchStockBalance(){
+  const f=Object.assign({},stbFilters); const my=++stbR.req;
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(f.date||'')){ stbR.err='Tarixi seçin.'; stbR.applied=null; return refreshStb(); }
+  stbR.applied=f; stbR.loading=true; stbR.err=''; refreshStb();
+  try{ const r=await fetch('report-api.php?report=stock-balance&date='+f.date+'&warehouse='+encodeURIComponent(f.warehouse)); if(!r.ok) throw new Error(await readErr(r,'Yükləmə xətası')); const j=await r.json(); if(my!==stbR.req) return; stbR.data=j; }
+  catch(e){ if(my!==stbR.req) return; stbR.err=e.message; stbR.applied=null; }
+  stbR.loading=false; refreshStb();
+}
+function stbFilterDescription(){ const a=stbR.applied||stbFilters, out=[{l:'Tarix (günün sonuna)',v:fmtDate(a.date)}]; if(a.warehouse) out.push({l:'Anbar',v:stWhName(a.warehouse)}); if(a.kat) out.push({l:'Kateqoriya',v:a.kat==='__none__'?'Kateqoriyasız':invCatName(a.kat)}); if(a.zero) out.push({l:'Sıfır qalıqlı aktiv mallar',v:'göstərilir'}); return out; }
+function refreshStb(){
+  const box=document.getElementById('stb-body'); if(!box) return;
+  const eb=document.getElementById('export-btn'), R=stbRows(); if(eb) eb.disabled=!(stbR.applied&&stbR.data&&(R.goods.length||R.wh.length));
+  if(stbR.err){ box.innerHTML=`<div class="banner">${esc(stbR.err)}</div>`; return; }
+  if(!stbR.applied){ box.innerHTML=`<div class="card muted" style="padding:40px;text-align:center;">${REPORT_PROMPT}</div>`; return; }
+  if(stbR.loading||!stbR.data){ box.innerHTML=`<div class="card muted" style="padding:40px;text-align:center;">Yüklənir…</div>`; return; }
+  const t=R.goods.reduce((a,r)=>{ a.q+=r.q; a.v+=r.val; return a; },{q:0,v:0});
+  const isG=stbR.tab==='goods', rows=isG?R.goods:R.wh, cols=isG?STB_G_COLS:STB_W_COLS;
+  const cell=(c,r)=>{ const v=c.val(r); return `<td${c.type!=='text'?' class="num"':''}>${c.type==='money'?fmtMoney(v):c.type==='qty'?fmtQty(v):esc(v||'')}</td>`; };
+  box.innerHTML=`<div class="muted" style="font-size:13px;margin:0 2px 10px;">${fmtDate(stbR.applied.date)} günün sonuna · mal: <strong>${R.goods.filter(r=>r.q).length}</strong> · say: <strong>${fmtQty(t.q)}</strong> · dəyər (orta maya ilə): <strong>${fmtMoney(t.v)}</strong></div>
+    <div class="tabs" style="margin-bottom:10px;"><button class="tab${isG?' active':''}" data-action="stb-tab" data-tab="goods">Mallar üzrə</button><button class="tab${!isG?' active':''}" data-action="stb-tab" data-tab="wh">Anbarlar üzrə</button></div>
+    <div class="card"><div class="table-scroll"><table class="table-compact"><thead><tr>${cols.map(c=>`<th${c.type!=='text'?' class="num"':''}>${c.xl}</th>`).join('')}</tr></thead>
+    <tbody>${rows.length?rows.map(r=>`<tr>${cols.map(c=>cell(c,r)).join('')}</tr>`).join(''):`<tr><td colspan="${cols.length}" class="empty">Qalıq yoxdur</td></tr>`}</tbody></table></div></div>
+    <div class="muted" style="font-size:12px;margin:8px 2px;">Orta maya mal üzrə birdir (bütün anbarlar); dəyər = say × orta maya.</div>`;
+}
+function renderReportStock(){
+  stbR.applied=null; stbR.data=null; stbR.err=''; stbR.req++;
+  const f=stbFilters, o=(v,l,sel)=>`<option value="${esc(v)}"${sel===v?' selected':''}>${esc(l)}</option>`;
+  const whs=(state.warehouses||[]).slice().sort((a,b)=>String(a.ad).localeCompare(String(b.ad),'az'));
+  setContent(`<div class="topbar"><div><h1>Anbar qalıqları</h1><div class="sub">Təsdiqlənmiş sənədlər üzrə, seçilən günün sonuna: say, orta maya, dəyər</div></div>
+      <div style="display:flex;gap:8px;">${canExtra('export')?`<button class="btn btn-primary" id="export-btn" data-action="export-report" data-report="stock-balance" disabled>Excelə yüklə</button>`:''}</div></div>
+    <div class="card" style="padding:16px 18px;margin-bottom:14px;"><div class="filters">
+      <div class="field"><label>Tarix (günün sonuna)</label><input type="date" data-stbfilter="date" value="${esc(f.date)}"></div>
+      <div class="field"><label>Anbar</label><select data-stbfilter="warehouse">${o('','Bütün anbarlar',f.warehouse)}${whs.map(w=>o(w.id,w.ad,f.warehouse)).join('')}</select></div>
+      <div class="field"><label>Kateqoriya</label><select data-stbfilter="kat">${o('','Hamısı',f.kat)}${o('__none__','Kateqoriyasız',f.kat)}${invCats(true).map(c=>o(c.id,c.ad,f.kat)).join('')}</select></div>
+      <div class="field"><label style="visibility:hidden;">.</label><label class="check"><input type="checkbox" data-stbfilter="zero" value="1"${f.zero?' checked':''}> Sıfır qalıqlı aktiv mallar da</label></div>
+    </div>${reportFilterButtonsHtml('stock-balance','stb-reset')}</div>
+    ${reportDirtyHtml('stock-balance')}<div id="stb-body"></div>`);
+  refreshStb();
+}
+// ---- Hesabat: Mal hərəkəti ----
+let stmFilters, stmR={applied:null, data:null, loading:false, err:'', req:0, tab:'sum'};
+function resetStmFilters(){ const t=bakuDateIso(); stmFilters={from:t.slice(0,8)+'01', to:t, warehouse:'', goods:''}; }
+resetStmFilters();
+function stmMaps(){ const d=stmR.data||{}; return {g:d.goods||{}, w:d.warehouses||{}, s:d.suppliers||{}}; }
+function stmSumRows(){ const d=stmR.data; if(!d) return []; const m=stmMaps(); return d.rows.map(r=>Object.assign({wad:m.w[r.w]||'', gk:(m.g[r.g]||{}).kod||'', gad:(m.g[r.g]||{}).ad||'', gv:(m.g[r.g]||{}).vahid||''},r)).sort((a,b)=>a.wad.localeCompare(b.wad,'az')||a.gad.localeCompare(b.gad,'az')); }
+function stmMoveRows(){ const d=stmR.data; if(!d) return []; const m=stmMaps(); return d.moves.map(x=>Object.assign({wad:m.w[x.w]||'', gk:(m.g[x.g]||{}).kod||'', gad:(m.g[x.g]||{}).ad||'', otherName:x.nov==='kocurme'?(x.q<0?'→ ':'← ')+(m.w[x.other]||''):(x.nov==='medaxil'?(m.s[x.sup]||''):'İlkin qalıq')},x)); }
+const STM_SUM_COLS=[{xl:'Anbar',type:'text',width:22,val:r=>r.wad},{xl:'Kod',type:'text',width:12,val:r=>r.gk},{xl:'Mal',type:'text',width:36,val:r=>r.gad},{xl:'Vahid',type:'text',width:8,val:r=>r.gv},
+  {xl:'Əvvələ: say',type:'qty',width:11,val:r=>r.oq},{xl:'Əvvələ: maya',type:'money',width:13,val:r=>r.oc},{xl:'Giriş: say',type:'qty',width:11,val:r=>r.iq},{xl:'Giriş: maya',type:'money',width:13,val:r=>r.ic},
+  {xl:'Çıxış: say',type:'qty',width:11,val:r=>r.xq},{xl:'Çıxış: maya',type:'money',width:13,val:r=>r.xc},{xl:'Sona: say',type:'qty',width:11,val:r=>r.cq},{xl:'Sona: maya',type:'money',width:13,val:r=>r.cc}];
+const STM_MOVE_COLS=[{xl:'Tarix',type:'date',width:12,val:r=>r.d},{xl:'Sənəd №',type:'text',width:12,val:r=>r.nomre},{xl:'Növ',type:'text',width:12,val:r=>ST_TYPES[r.nov]||r.nov},{xl:'Anbar',type:'text',width:22,val:r=>r.wad},
+  {xl:'Kod',type:'text',width:12,val:r=>r.gk},{xl:'Mal',type:'text',width:36,val:r=>r.gad},{xl:'Say (±)',type:'qty',width:10,val:r=>r.q},{xl:'Maya (±)',type:'money',width:12,val:r=>r.c},{xl:'Təchizatçı / qarşı anbar',type:'text',width:26,val:r=>r.otherName}];
+async function searchStockMoves(){
+  const f=Object.assign({},stmFilters), my=++stmR.req;
+  if(!f.from||!f.to){ stmR.err='Tarixləri seçin.'; stmR.applied=null; return refreshStm(); }
+  if(f.from>f.to){ stmR.err='Başlanğıc tarixi sondan böyük ola bilməz.'; stmR.applied=null; return refreshStm(); }
+  stmR.applied=f; stmR.loading=true; stmR.err=''; refreshStm();
+  try{ const r=await fetch('report-api.php?report=stock-moves&from='+f.from+'&to='+f.to+'&warehouse='+encodeURIComponent(f.warehouse)+'&goods='+encodeURIComponent(f.goods)); if(!r.ok) throw new Error(await readErr(r,'Yükləmə xətası')); const j=await r.json(); if(my!==stmR.req) return; stmR.data=j; }
+  catch(e){ if(my!==stmR.req) return; stmR.err=e.message; stmR.applied=null; }
+  stmR.loading=false; refreshStm();
+}
+function stmFilterDescription(){ const a=stmR.applied||stmFilters, out=[{l:'Tarixdən',v:fmtDate(a.from)},{l:'Tarixədək',v:fmtDate(a.to)}]; if(a.warehouse) out.push({l:'Anbar',v:stWhName(a.warehouse)}); if(a.goods) out.push({l:'Mal',v:stGoodsLabel(byId(state.goods||[],a.goods))}); return out; }
+function refreshStm(){
+  const box=document.getElementById('stm-body'); if(!box) return;
+  const eb=document.getElementById('export-btn'); if(eb) eb.disabled=!(stmR.applied&&stmR.data&&stmR.data.rows.length);
+  if(stmR.err){ box.innerHTML=`<div class="banner">${esc(stmR.err)}</div>`; return; }
+  if(!stmR.applied){ box.innerHTML=`<div class="card muted" style="padding:40px;text-align:center;">${REPORT_PROMPT}</div>`; return; }
+  if(stmR.loading||!stmR.data){ box.innerHTML=`<div class="card muted" style="padding:40px;text-align:center;">Yüklənir…</div>`; return; }
+  const isS=stmR.tab==='sum', rows=isS?stmSumRows():stmMoveRows(), cols=isS?STM_SUM_COLS:STM_MOVE_COLS;
+  const cell=(c,r)=>{ const v=c.val(r); return `<td${c.type!=='text'&&c.type!=='date'?' class="num"':''}>${c.type==='money'?fmtMoney(v):c.type==='qty'?fmtQty(v):c.type==='date'?fmtDate(v):esc(v||'')}</td>`; };
+  box.innerHTML=`<div class="tabs" style="margin-bottom:10px;"><button class="tab${isS?' active':''}" data-action="stm-tab" data-tab="sum">Xülasə</button><button class="tab${!isS?' active':''}" data-action="stm-tab" data-tab="moves">Hərəkətlər</button></div>
+    ${stmR.data.truncated&&!isS?'<div class="notice">Hərəkətlərin yalnız ilk 5000-i göstərilir — dövrü daraldın.</div>':''}
+    <div class="card"><div class="table-scroll"><table class="table-compact"><thead><tr>${cols.map(c=>`<th${c.type!=='text'&&c.type!=='date'?' class="num"':''}>${c.xl}</th>`).join('')}</tr></thead>
+    <tbody>${rows.length?rows.map(r=>`<tr>${cols.map(c=>cell(c,r)).join('')}</tr>`).join(''):`<tr><td colspan="${cols.length}" class="empty">Hərəkət yoxdur</td></tr>`}</tbody></table></div></div>`;
+}
+function renderReportStockMoves(){
+  stmR.applied=null; stmR.data=null; stmR.err=''; stmR.req++;
+  const f=stmFilters, o=(v,l,sel)=>`<option value="${esc(v)}"${sel===v?' selected':''}>${esc(l)}</option>`;
+  const whs=(state.warehouses||[]).slice().sort((a,b)=>String(a.ad).localeCompare(String(b.ad),'az'));
+  const gs=(state.goods||[]).filter(g=>!Number(g.xidmet)).sort((a,b)=>String(a.ad).localeCompare(String(b.ad),'az'));
+  setContent(`<div class="topbar"><div><h1>Mal hərəkəti</h1><div class="sub">Dövrdə: əvvələ qalıq, giriş, çıxış, sona qalıq (say və maya) və sənədlər</div></div>
+      <div style="display:flex;gap:8px;">${canExtra('export')?`<button class="btn btn-primary" id="export-btn" data-action="export-report" data-report="stock-moves" disabled>Excelə yüklə</button>`:''}</div></div>
+    <div class="card" style="padding:16px 18px;margin-bottom:14px;"><div class="filters">
+      <div class="field"><label>Tarixdən</label><input type="date" data-stmfilter="from" value="${esc(f.from)}"></div>
+      <div class="field"><label>Tarixədək</label><input type="date" data-stmfilter="to" value="${esc(f.to)}"></div>
+      <div class="field"><label>Anbar</label><select data-stmfilter="warehouse">${o('','Bütün anbarlar',f.warehouse)}${whs.map(w=>o(w.id,w.ad,f.warehouse)).join('')}</select></div>
+      <div class="field" style="min-width:260px;"><label>Mal</label><select data-stmfilter="goods">${o('','Bütün mallar',f.goods)}${gs.map(g=>o(g.id,stGoodsLabel(g),f.goods)).join('')}</select></div>
+    </div>${reportFilterButtonsHtml('stock-moves','stm-reset')}</div>
+    ${reportDirtyHtml('stock-moves')}<div id="stm-body"></div>`);
+  refreshStm();
 }
 
 /* ============ CONTRACTS ============ */
@@ -6059,6 +6423,7 @@ function xlDateSerial(iso){
 // Üslublar: 0 adi, 1 başlıq, 2 məbləğ (#,##0.00), 3 tarix (dd.mm.yyyy), 4 tam ədəd, 5 qalın
 function xlCellXml(ref, v, type, style){
   if(v===null || v===undefined || v==='') return '';
+  if(type==='qty'){ const n=Number(v); if(!isFinite(n)) return ''; return `<c r="${ref}"><v>${Math.round(n*1000)/1000}</v></c>`; }   // anbar: say (kəsrli)
   if(type==='money' || type==='int'){
     let n=Number(v); if(!isFinite(n)) return '';
     if(type==='money') n=Math.round(n*100)/100;
@@ -6342,6 +6707,22 @@ const REPORT_EXPORTS={
       return [{name:'Borclar', columns:CD_COLUMNS, rows}, {name:'Əməliyyatlar', columns:CD_OP_COLUMNS, rows:ops}];
     },
   },
+  'stock-docs':{ title:'Anbar sənədləri', file:'Anbar_senedleri', columns:()=>SD_COLUMNS, rows:()=>sdR.rows, filters:()=>sdFilterDescription(), totals:()=>[] },
+  'stock-doc':{ get title(){ return sdDoc?(ST_TYPES[sdDoc.nov]+' '+sdDoc.nomre):'Anbar sənədi'; }, get file(){ return 'Anbar_senedi_'+(sdDoc?sdDoc.nomre:''); },
+    rows:()=>sdDoc&&sdDoc.id?sdDoc.lines.filter(l=>l.goodsId):[],
+    filters:()=>sdDoc?[{l:'Sənəd',v:ST_TYPES[sdDoc.nov]+' '+sdDoc.nomre},{l:'Tarix',v:fmtDate(sdDoc.tarix)},{l:'Vəziyyət',v:sdDoc.status==='posted'?'Təsdiqlənib':'Qaralama'}]
+      .concat(sdDoc.nov==='kocurme'?[{l:'Haradan',v:stWhName(sdDoc.fromWarehouseId)},{l:'Haraya',v:stWhName(sdDoc.warehouseId)}]:[{l:'Anbar',v:stWhName(sdDoc.warehouseId)}])
+      .concat(sdDoc.nov==='medaxil'?[{l:'Təchizatçı',v:stSupName(sdDoc.supplierId)},{l:'Təchizatçının sənədi',v:sdDoc.supplierDocNo||''}]:[]):[],
+    totals:(rows)=>[['Say (cəmi)',rows.reduce((a,l)=>a+(Number(l.say)||0),0)],['Məbləğ / maya (cəmi)',rows.reduce((a,l)=>a+(Number(sdDoc.nov==='kocurme'?l.maya:l.mebleg)||0),0)]],
+    sheets:(rows)=>[{name:'Sətirlər', columns:[{xl:'#',type:'int',width:5,val:l=>Number(l.sira)||null},{xl:'Kod',type:'text',width:14,val:l=>(byId(state.goods||[],l.goodsId)||{}).kod||''},{xl:'Mal',type:'text',width:40,val:l=>(byId(state.goods||[],l.goodsId)||{}).ad||''},
+      {xl:'Vahid',type:'text',width:8,val:l=>(byId(state.goods||[],l.goodsId)||{}).vahid||''},{xl:'Say',type:'qty',width:10,val:l=>Number(l.say)||0},
+      {xl:sdDoc&&sdDoc.nov==='medaxil'?'Alış qiyməti':'Maya (vahid)',type:'money',width:13,val:l=>sdDoc.nov==='kocurme'?(Number(l.say)?Math.round((Number(l.maya)||0)/Number(l.say)*100)/100:null):Number(l.qiymet)||0},
+      {xl:'Məbləğ / maya',type:'money',width:14,val:l=>sdDoc.nov==='kocurme'?(l.maya!=null?Number(l.maya):null):Number(l.mebleg)||0}], rows}] },
+  'stock-balance':{ title:'Anbar qalıqları', file:'Anbar_qaliqlari', rows:()=>{ const R=stbRows(); return R.goods; }, filters:()=>stbFilterDescription(),
+    totals:(rows)=>[['Say (cəmi)',rows.reduce((a,r)=>a+r.q,0)],['Dəyər (orta maya ilə)',rows.reduce((a,r)=>a+r.val,0)]],
+    sheets:()=>{ const R=stbRows(); return [{name:'Mallar üzrə', columns:STB_G_COLS, rows:R.goods},{name:'Anbarlar üzrə', columns:STB_W_COLS, rows:R.wh}]; } },
+  'stock-moves':{ title:'Mal hərəkəti', file:'Mal_hereketi', rows:()=>stmSumRows(), filters:()=>stmFilterDescription(), totals:()=>[],
+    sheets:()=>[{name:'Xülasə', columns:STM_SUM_COLS, rows:stmSumRows()},{name:'Hərəkətlər', columns:STM_MOVE_COLS, rows:stmMoveRows()}] },
   goods:{ title:'Anbar: Mallar', file:'Anbar_mallar', columns:()=>INV_DEF.goods.columns, rows:()=>invRows('goods'), filters:()=>invFilterDescription('goods'), totals:()=>[], sheets:(rows)=>[{name:INV_DEF.goods.title, columns:INV_DEF.goods.columns, rows}] },
   warehouses:{ title:'Anbar: Anbarlar', file:'Anbar_anbarlar', columns:()=>INV_DEF.warehouses.columns, rows:()=>invRows('warehouses'), filters:()=>invFilterDescription('warehouses'), totals:()=>[], sheets:(rows)=>[{name:INV_DEF.warehouses.title, columns:INV_DEF.warehouses.columns, rows}] },
   suppliers:{ title:'Anbar: Təchizatçılar', file:'Anbar_techizatcilar', columns:()=>INV_DEF.suppliers.columns, rows:()=>invRows('suppliers'), filters:()=>invFilterDescription('suppliers'), totals:()=>[], sheets:(rows)=>[{name:INV_DEF.suppliers.title, columns:INV_DEF.suppliers.columns, rows}] },
@@ -6392,6 +6773,8 @@ const REPORT_SEARCH={
   'debt-payments':{filters:()=>dpFilters, applied:()=>dpR.applied, search:searchDebtPayments},
   'period-summary':{filters:()=>psFilters, applied:()=>psR.applied, search:searchPeriodSummary},
   'daily-payments':{filters:()=>gdFilters, applied:()=>gdR.applied, search:searchDailyPayments},
+  'stock-balance':{filters:()=>stbFilters, applied:()=>stbR.applied, search:searchStockBalance},
+  'stock-moves':{filters:()=>stmFilters, applied:()=>stmR.applied, search:searchStockMoves},
   'calls-overdue':{filters:()=>clOF, applied:()=>clR.overdue.applied, search:()=>clSearch('overdue')},
   'calls-history':{filters:()=>clHF, applied:()=>clR.history.applied, search:()=>clSearch('history')},
   'report-calls':{filters:()=>rcFilters, applied:()=>rcR.applied, search:searchCallsReport},
@@ -6443,6 +6826,7 @@ const AUDIT_PAGE_SIZE=25;
 const AUDIT_ACTIONS={
   CREATE:['Əlavə','tag-green'], UPDATE:['Dəyişiklik','tag-amber'], DELETE:['Silmə','tag-red'],
   LOGIN:['Giriş','tag-gray'], LOGOUT:['Çıxış','tag-gray'], LOGIN_FAILED:['Uğursuz giriş','tag-red'],
+  STOCK_POST:['Anbar: təsdiq','tag-green'], STOCK_UNPOST:['Anbar: təsdiqin ləğvi','tag-amber'],
   IMPORT:['İdxal','tag-accent'], RESET:['Təmizləmə','tag-red'], FIX:['Düzəliş','tag-accent'],
   USER_CREATE:['İstifadəçi yaradıldı','tag-gray'], USER_BLOCK:['İstifadəçi bloklandı','tag-red'],
   USER_UNBLOCK:['Blokdan çıxarıldı','tag-green'], USER_PASSWORD:['Şifrə dəyişdi','tag-amber'], PASSWORD_FAILED:['Şifrə dəyişmə: səhv şifrə','tag-red'],
@@ -6451,7 +6835,7 @@ const AUDIT_ACTIONS={
   RESTORE:['Bərpa','tag-green'], SMS:['SMS','tag-accent'], SMS_BULK:['Toplu SMS','tag-accent'], FIELD_SALE:['Sahə satışı','tag-green'], FIELD_SALE_BLOCKED:['Mobil satış qadağan edildi','tag-red'], FIELD_SALE_LINK:['Sahə satışı müştəriyə bağlandı','tag-accent'], FIELD_SALE_OVERRIDE:['Bloklu satış istisna ilə təsdiqləndi','tag-red'], FIELD_SALE_APPROVE:['Sahə satışı təsdiqləndi','tag-green'], FIELD_SALE_REJECT:['Sahə satışı rədd edildi','tag-red'],
   PERIOD_CREATE:['Hesabat ayı açıldı','tag-green'], PERIOD_CLOSE:['Ay bağlandı','tag-accent'], PERIOD_REOPEN:['Ay yenidən açıldı','tag-red'], PERIOD_RENAME:['Ayın adı dəyişdi','tag-amber'], PERIOD_RESNAP:['Ayın yekunu yenidən hesablandı','tag-amber'], PERIOD_WRITE:['Bağlanmış aya yazı','tag-amber'],
 };
-const AUDIT_ENTITIES={field_sales:'Sahə satışı',sms_templates:'SMS şablonu',sms_bans:'SMS qadağası',sms_log:'SMS',report_periods:'Hesabat ayı',contract_calls:'Zəng',company_debts:'Şirkət borcu',company_debt_ops:'Şirkət borcu əməliyyatı',goods:'Mal',warehouses:'Anbar',suppliers:'Təchizatçı',lookup_types:'Köməkçi məlumat tipi',lookup_values:'Köməkçi məlumat dəyəri',contracts:'Müqavilə',payments:'Ödəniş',customers:'Müştəri',salespeople:'Satıcı',collectors:'Təhsilatçı',curators:'Kurator',users:'İstifadəçi',reports:'Hesabat'};
+const AUDIT_ENTITIES={field_sales:'Sahə satışı',sms_templates:'SMS şablonu',sms_bans:'SMS qadağası',sms_log:'SMS',report_periods:'Hesabat ayı',contract_calls:'Zəng',company_debts:'Şirkət borcu',company_debt_ops:'Şirkət borcu əməliyyatı',goods:'Mal',warehouses:'Anbar',suppliers:'Təchizatçı',stock_docs:'Anbar sənədi',lookup_types:'Köməkçi məlumat tipi',lookup_values:'Köməkçi məlumat dəyəri',contracts:'Müqavilə',payments:'Ödəniş',customers:'Müştəri',salespeople:'Satıcı',collectors:'Təhsilatçı',curators:'Kurator',users:'İstifadəçi',reports:'Hesabat'};
 
 // Log vaxtları serverdə UTC saxlanılır; burada Bakı vaxtı ilə göstərilir
 const _bakuFmt=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Baku',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
@@ -7040,6 +7424,7 @@ document.addEventListener('click', async (e)=>{
     if(key==='sms-bulk'){ refreshSb(); return; }
     if(key==='audit-log'){ loadAuditPage(); return; }
     if(INV_DEF[key]){ refreshInv(key); return; }
+    if(key==='stock-docs'){ refreshStockDocs(); return; }
     const searchInput=document.getElementById('search-'+key);
     const rawVal=searchInput?searchInput.value:'';
     const q=rawVal.length>=3 ? rawVal.toLowerCase() : '';
@@ -7077,6 +7462,21 @@ document.addEventListener('click', async (e)=>{
   if(action==='cs-reset'){ resetCsFilters(); renderReportContracts(); return; }
   if(action==='ds-reset'){ resetDsFilters(); renderReportDebtorSales(); return; }
   if(action==='cd-add'){ openCdForm(); return; }
+  if(action==='sd-new'){ sdNew(btn.dataset.nov); return; }
+  if(action==='sd-open'){ await sdOpen(id); return; }
+  if(action==='sd-line-add'){ sdReadForm(); sdDoc.lines.push({goodsId:'',say:'',qiymet:''}); sdRenderForm(); const ins=document.querySelectorAll('#sd-lines [name="g"]'); if(ins.length) ins[ins.length-1].focus(); return; }
+  if(action==='sd-line-del'){ sdReadForm(); sdDoc.lines.splice(Number(btn.dataset.i),1); if(!sdDoc.lines.length) sdDoc.lines.push({goodsId:'',say:'',qiymet:''}); sdRenderForm(); return; }
+  if(action==='sd-save'){ await withButtonLoading(btn, ()=>sdSave(false)); return; }
+  if(action==='sd-post'){ await withButtonLoading(btn, ()=>sdSave(true)); return; }
+  if(action==='sd-unpost'){ await withButtonLoading(btn, ()=>sdUnpost()); return; }
+  if(action==='sd-delete'){ await withButtonLoading(btn, ()=>sdDelete()); return; }
+  if(action==='sd-import'){ openSdImport(); return; }
+  if(action==='sd-imp-preview'){ await withButtonLoading(btn, ()=>sdImpPreview()); return; }
+  if(action==='sd-imp-commit'){ await withButtonLoading(btn, ()=>sdImpCommit()); return; }
+  if(action==='stb-reset'){ resetStbFilters(); renderReportStock(); return; }
+  if(action==='stm-reset'){ resetStmFilters(); renderReportStockMoves(); return; }
+  if(action==='stb-tab'){ stbR.tab=btn.dataset.tab; refreshStb(); return; }
+  if(action==='stm-tab'){ stmR.tab=btn.dataset.tab; refreshStm(); return; }
   if(action==='inv-add'){ openInvForm(btn.dataset.kind); return; }
   if(action==='inv-edit'){ openInvForm(btn.dataset.kind, id); return; }
   if(action==='inv-delete'){ await withButtonLoading(btn, ()=>deleteInv(btn.dataset.kind, id)); return; }
@@ -7226,6 +7626,15 @@ document.addEventListener('change', (e)=>{
   if(t.id==='sb-scope'){ document.getElementById('sb-cust-f').style.display=t.value==='customer'?'':'none'; document.getElementById('sb-col-f').style.display=t.value==='collector'?'':'none'; document.getElementById('sb-ts-l').style.display=t.value==='customer'?'':'none'; return; }
   if(t.id==='st-nov'){ smsTplNovChanged(); return; }
   if(t.form && t.form.id==='call-form' && (t.name==='elaqeNeticeId' || t.name==='danisiqNeticeId')){ clFormSync(t.form, true); return; }
+  if(ds.sdfilter){ sdFilters[ds.sdfilter]=t.value; pageNum['stock-docs']=1; sdLoad(); return; }   // anbar sənədləri — dərhal
+  if(ds.sdimpShow){ if(sdImp){ sdImp.show=t.value; sdImpRender(); } return; }
+  if(ds.stbfilter){ stbFilters[ds.stbfilter]=t.type==='checkbox'?(t.checked?'1':''):t.value; updateReportDirty('stock-balance'); return; }
+  if(ds.stmfilter){ stmFilters[ds.stmfilter]=t.value; updateReportDirty('stock-moves'); return; }
+  if(t.form && t.form.id==='sd-form'){
+    if(t.name==='g'){ const tr=t.closest('tr'); const g=sdGoodsByLabel(t.value); if(tr) tr.dataset.gid=g?g.id:''; sdReadForm(); if(sdDoc.nov==='kocurme') sdLoadAvail(); return; }
+    if(['fromWarehouseId','tarix'].includes(t.name)){ sdReadForm(); sdLoadAvail(); return; }
+    return;
+  }
   if(ds.invfilter){ const k=currentScreen; if(invFilters[k]){ invFilters[k][ds.invfilter]=t.value; pageNum[k]=1; refreshInv(k); } return; }   // anbar kitabçaları — dərhal
   if(ds.invimpShow){ if(invImp){ invImp.show=t.value; invImpRender(); } return; }
   if(t.id==='inv-wh-nov'){ const b=document.getElementById('inv-wh-sp'); if(b) b.style.display=t.value==='satici'?'':'none'; return; }
@@ -7271,6 +7680,8 @@ document.addEventListener('keydown', (e)=>{
 document.addEventListener('input', (e)=>{
   if(e.target && e.target.dataset && e.target.dataset.dmy){ dmyMask(e.target); return; }
   if(e.target && e.target.id==='st-metn'){ smsTplPreview(); return; }
+  if(e.target && e.target.dataset && e.target.dataset.sdq){ sdFilters.q=e.target.value; clearTimeout(sdQTimer); sdQTimer=setTimeout(()=>{ pageNum['stock-docs']=1; sdLoad(); },300); return; }
+  if(e.target && e.target.form && e.target.form.id==='sd-form' && (e.target.name==='say'||e.target.name==='qiymet')){ sdRecalcTotals(); return; }
   if(e.target && e.target.dataset && e.target.dataset.invq){ const k=e.target.dataset.invq; invFilters[k].q=e.target.value; pageNum[k]=1; refreshInv(k); return; }
   if(e.target && e.target.id==='sb-cust'){ smsBanCustSearch(e.target.value); return; }
   const dsf=e.target && e.target.dataset ? e.target.dataset.dsfilter : null;

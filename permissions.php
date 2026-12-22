@@ -10,7 +10,8 @@ require_once __DIR__ . '/security.php';   // təhlükəsizlik köməkçiləri (Q
 //  * Yeni ekran/hesabat əlavə edəndə perm_screens() və perm_screen_needs()-də elan edin.
 
 // Struktur dəyişəndə artırın — db.php strukturu yenidən yoxlasın
-const SCOPE_SCHEMA_VERSION = 'scope-v8';   // v8: warehouses.salespersonId indeksi, «Mal kateqoriyaları» sistem tipi
+const SCOPE_SCHEMA_VERSION = 'scope-v9';   // v9: anbar reyestri indeksləri
+// köhnə: 'scope-v8';   // v8: warehouses.salespersonId indeksi, «Mal kateqoriyaları» sistem tipi
 // köhnə: 'scope-v7';   // v7: contracts.fieldSaleId, customers.fieldSaleId (sahə satışından yaranma)   // v6: contract_calls indeksləri   // v2: payments.odemeTarixi indeksi; v4: contracts.statusId, lookup_values.typeId indeksləri
 const USERS_SCHEMA_VERSION = 'users-v5';   // v5: users.sessVer (şifrə dəyişəndə köhnə sessiyalar bitir)
 // köhnə:    // v3: users.collectorId (istifadəçi ↔ təhsilatçı bağlantısı); v4: users.salespersonId (mobil satış)
@@ -28,6 +29,9 @@ function perm_screens() {
         'goods' => 'Anbar: Mallar',
         'warehouses' => 'Anbar: Anbarlar',
         'suppliers' => 'Anbar: Təchizatçılar',
+        'stock-docs' => 'Anbar: Sənədlər',
+        'report-stock' => 'Hesabat: Anbar qalıqları',
+        'report-stock-moves' => 'Hesabat: Mal hərəkəti',
         'customers' => 'Müştərilər',
         'contracts' => 'Müqavilələr',
         'payments' => 'Ödənişlər',
@@ -73,6 +77,7 @@ function perm_extras() {
         'sms-resend' => 'Uğursuz SMS-i yenidən göndərmək',
         'period-write' => 'Bağlanmış aya yazmaq (yeni ödəniş, satış idxalı)',
         'fs-block-approve' => 'Bloklu mobil satışı təsdiq (istisna)',
+        'stock-unpost' => 'Anbar sənədinin təsdiqini ləğv etmək',
     ];
 }
 
@@ -99,6 +104,10 @@ function perm_screen_needs() {
         'goods' => ['goods' => 'full', 'lookup_types' => 'ref', 'lookup_values' => 'ref'],
         'warehouses' => ['warehouses' => 'full', 'salespeople' => 'ref'],
         'suppliers' => ['suppliers' => 'full'],
+        // Anbar sənədləri və hesabatlar (QAYDALAR 66): sənəd/qalıq stock-api.php və report-api.php-dən; burada yalnız seçim siyahıları
+        'stock-docs' => ['goods' => 'ref', 'warehouses' => 'ref', 'suppliers' => 'ref'],
+        'report-stock' => ['warehouses' => 'ref', 'lookup_types' => 'ref', 'lookup_values' => 'ref'],
+        'report-stock-moves' => ['warehouses' => 'ref', 'goods' => 'ref'],
         'customers' => ['customers' => 'full'],
         'contracts' => ['contracts' => 'full', 'customers' => 'ref', 'salespeople' => 'ref', 'collectors' => 'ref', 'curators' => 'ref', '@sums' => 1, '@cpay' => 1, 'lookup_types' => 'ref', 'lookup_values' => 'ref'],
         'payments' => ['contracts' => 'ref', 'customers' => 'ref', 'collectors' => 'ref', 'payments' => 'full', '@sums' => 1, '@cpay' => 1, 'lookup_types' => 'ref', 'lookup_values' => 'ref'],
@@ -614,6 +623,12 @@ function ensure_scope_columns($pdo) {
     add_index_if_missing($pdo, 'lookup_values', 'typeId');
     add_index_if_missing($pdo, 'company_debt_ops', 'debtId');
     add_index_if_missing($pdo, 'warehouses', 'salespersonId');   // satıcının anbarı
+    add_index_if_missing($pdo, 'stock_moves', 'goodsId');        // anbar: malın tarixçəsi (maya), qalıq
+    add_index_if_missing($pdo, 'stock_moves', 'warehouseId');
+    add_index_if_missing($pdo, 'stock_moves', 'docId');
+    add_index_if_missing($pdo, 'stock_doc_lines', 'docId');
+    add_index_if_missing($pdo, 'stock_doc_lines', 'goodsId');
+    add_index_if_missing($pdo, 'stock_docs', 'tarix');
     add_index_if_missing($pdo, 'contract_calls', 'contractId');   // müqavilənin zəngləri, son zəng
     add_index_if_missing($pdo, 'contract_calls', 'zengVaxti');    // tarixçə / hesabat: tarix intervalı
     lookup_seed($pdo);   // sistem tipləri (statuslar, zəng nəticələri) — yalnız çatışmayanlar
@@ -773,7 +788,8 @@ function collector_report_prepare($pdo, $body, $old, $id) {
 
 require_once __DIR__ . '/lookups.php';   // köməkçi məlumatlar + müqavilə statusu qaydaları
 require_once __DIR__ . '/company-debts.php';   // şirkətin borcları
-require_once __DIR__ . '/anbar.php';   // anbar kitabçaları: mallar, anbarlar, təchizatçılar (QAYDALAR 65)
+require_once __DIR__ . '/anbar.php';
+require_once __DIR__ . '/stock.php';   // anbar sənədləri, reyestr, orta maya (QAYDALAR 66)   // anbar kitabçaları: mallar, anbarlar, təchizatçılar (QAYDALAR 65)
 require_once __DIR__ . '/calls.php';
 require_once __DIR__ . '/periods.php';
 require_once __DIR__ . '/sms.php';   // SMS (SmileSMS): şablon, qadağa, göndərmə, log (QAYDALAR 42)   // hesabat ayları, ayın bağlanması və kilid (QAYDALAR 40)

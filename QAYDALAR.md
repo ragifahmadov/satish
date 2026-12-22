@@ -440,3 +440,19 @@ Bu fayl brauzerdən açılmır (`.htaccess`). Yeni ekran/hesabat/skript əlavə 
      Başlıqlar adla tanınır (Код, Наименование/Номенклатура, Группа/Категория, Ед.изм, Штрихкод/Артикул, Цена; «Это группа» = Да sətirləri buraxılır).
      Uyğunlaşdırma: kod → (kod yoxdursa) ad; kodsuz təkrar ad və bazada eyni adlı bir neçə sətir — buraxılır (səbəb göstərilir). Mövcud sətir silinmir;
      satış qiyməti yalnız boş olanda doldurulur; IMEI / xidmət / aktiv / qeyd üzərinə yazılmır; yeni kateqoriyalar avtomatik yaradılır. Anbar idxalında hamısı «Əsas anbar» növü ilə yaranır.
+66. **Anbar — 2-ci mərhələ: sənədlər, qalıq, orta çəkili maya** (`stock.php`, `stock-api.php`; hesabatlar report-api `stock-balance`, `stock-moves`; plan `claude/PLAN-ANBAR-2-HEREKET.md`):
+   • Sənədlər: İlkin qalıq (`İ-`), Mədaxil (`M-`, təchizatçı məcburi), Köçürmə (`K-`, anbarlar fərqli). Qaralama qalığa təsir etmir; «Təsdiqlə» → reyestr `stock_moves`; təsdiqlənmiş sənəd
+     dəyişmir/silinmir — əvvəl «Təsdiqi ləğv et» (əlavə hüquq `stock-unpost`). Hamısı bir tranzaksiyada, log: CREATE/UPDATE/DELETE (sətirlər mətn kimi), `STOCK_POST`, `STOCK_UNPOST`.
+     `stock_*` cədvəlləri $SCHEMA-dadır, amma `api.php` onlara GİRİŞİ BAĞLAYIR (403) — yalnız `stock-api.php` (və 1C ilkin qalıq idxalı).
+   • Mənfi qalıq qadağandır: hər (anbar, mal) üçün günün sonundakı qalıq heç bir tarixdə < 0 ola bilməz (sonrakı günlər də) — köçürmənin təsdiqi və mədaxilin təsdiqinin ləğvində yoxlanır.
+   • Orta çəkili maya MAL ÜZRƏ BİR (bütün anbarlar; istifadəçi qərarı): ilkin/mədaxil mayanı dəyişir, köçürmə malı həmin andakı orta maya ilə aparır.
+     Hər təsdiq/ləğvdən sonra həmin malların bütün tarixçəsi yenidən hesablanır (`stock_recalc_goods`; sıra: tarix → əvvəl giriş → seq) — keçmiş tarixli sənəd də düzgün olur.
+   • Bağlanmış hesabat ayına sənəd təsdiqlənmir və təsdiqi ləğv edilmir (`period_date_locked`; «Bağlanmış aya yazmaq» anbara şamil OLUNMUR — istifadəçi qərarı). Gələcək tarix olmaz.
+   • Xidmət və passiv mal, passiv anbar/təchizatçı sənədə yazılmır; sənəddə istifadə olunan mal/anbar/təchizatçı silinmir, mal xidmətə çevrilmir.
+   • Hüquqlar (defolt 0): «Anbar: Sənədlər» (Baxış / Dəyişiklik — yaratmaq, dəyişmək, təsdiq / Silmə — qaralamanı silmək), «Hesabat: Anbar qalıqları», «Hesabat: Mal hərəkəti»,
+     əlavə «Anbar sənədinin təsdiqini ləğv etmək». Əhatə tətbiq olunmur (müqavilə məlumatı yoxdur); bağlı təhsilatçı istifadəçisinin girişi yoxdur.
+   • Hesabatlar «Axtar» qaydası ilə, Excel + log: «Anbar qalıqları» (günün sonuna; Mallar üzrə / Anbarlar üzrə; dəyər = say × orta maya), «Mal hərəkəti» (≤ 1 il; Xülasə — əvvələ/giriş/çıxış/sona,
+     say və maya; Hərəkətlər — sənədlərlə, ≤ 5000). Sənəd siyahısı və tək sənəd (sətirlər) də Excel-ə.
+   • 1C ilkin qalıq idxalı (admin, `goods-import-api.php kind=balances`): «Себестоимость остатков» (Склад sütunu və ya anbar başlıqlı sətirlər; Номенклатура/Код, Количество, Сумма) →
+     önizləmə → hər anbar üçün QARALAMA «İlkin qalıq» (təsdiq əl ilə). Buraxılır: tapılmayan anbar/mal, xidmət/passiv, say ≤ 0, mənfi maya, artıq ilkin qalığı olan anbar; maya 0 — xəbərdarlıq.
+   • Say `DECIMAL(14,3)` (yeni sxem tipi `qty`; Excel-də ümumi rəqəm formatı).

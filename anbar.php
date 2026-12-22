@@ -66,6 +66,9 @@ function inv_prepare($pdo, $col, $body, $old) {
         $q = str_replace([' ', ','], ['', '.'], (string) $q);
         if ($q !== '' && (!is_numeric($q) || (float) $q < 0)) return ['Satış qiyməti düzgün deyil.', $body];
         $barkod = inv_clean($v['barkod'] ?? '', 64);
+        if (is_array($old) && inv_flag($v['xidmet'] ?? null, 0) && !(int) $old['xidmet'] && stock_usage($pdo, 'goods', $selfId) > 0) {
+            return ['Anbar sənədində istifadə olunan mal xidmət ola bilməz.', $body];
+        }
         return ['', $out + ['kateqoriyaId' => $kat !== '' ? $kat : null, 'vahid' => $vahid !== '' ? $vahid : INV_DEFAULT_UNIT,
             'satisQiymeti' => $q === '' ? null : round((float) $q, 2), 'barkod' => $barkod,
             'imeiVar' => inv_flag($v['imeiVar'] ?? null, 0), 'xidmet' => inv_flag($v['xidmet'] ?? null, 0)]];
@@ -101,7 +104,8 @@ function inv_prepare($pdo, $col, $body, $old) {
 
 // Silmə qadağası (boş sətir = olar). 1-ci mərhələdə sənəd yoxdur; 2-ci mərhələdə mal hərəkəti olan sətir silinmir (passiv edilir).
 function inv_delete_denied($pdo, $col, $id) {
-    return '';
+    $n = stock_usage($pdo, $col, $id);
+    return $n > 0 ? 'Bu qeyd ' . $n . ' anbar sənədində istifadə olunur — silmək olmaz, «Aktiv» işarəsini götürün.' : '';
 }
 
 // Başqa kitabçalardan istinad: satıcının anbarı varsa satıcı silinmir; kateqoriyası mallarda istifadə olunan dəyər silinmir

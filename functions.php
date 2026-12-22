@@ -77,6 +77,19 @@ $SCHEMA = [
         ['kod', 'string'], ['ad', 'string'], ['voen', 'string'], ['telefon', 'string'], ['unvan', 'string'],
         ['aktiv', 'int'], ['qeyd', 'text'],
     ],
+    // ANBAR — sənədlər və hərəkət reyestri (QAYDALAR 66, stock.php). Yalnız stock-api.php yazır (api.php bu cədvəllər üçün bağlıdır)
+    'stock_docs' => [
+        ['nov', 'string'], ['nomre', 'string'], ['tarix', 'date'], ['warehouseId', 'string'], ['fromWarehouseId', 'string'],
+        ['supplierId', 'string'], ['supplierDocNo', 'string'], ['status', 'string'], ['postedAt', 'string'], ['postedBy', 'string'],
+        ['cemSay', 'qty'], ['cemMebleg', 'number'], ['qeyd', 'text'], ['createdBy', 'string'],
+    ],
+    'stock_doc_lines' => [
+        ['docId', 'string'], ['sira', 'int'], ['goodsId', 'string'], ['say', 'qty'], ['qiymet', 'number'], ['mebleg', 'number'], ['maya', 'number'],
+    ],
+    'stock_moves' => [
+        ['tarix', 'date'], ['warehouseId', 'string'], ['goodsId', 'string'], ['say', 'qty'], ['maya', 'number'],
+        ['docId', 'string'], ['lineId', 'string'], ['kind', 'string'], ['seq', 'int'],
+    ],
     'payments' => [
         ['contractId', 'string'], ['meblag', 'number'], ['odemeTarixi', 'date'], ['collectorId', 'string'],
         ['qeyd', 'text'], ['qrafikAyIndex', 'int'], ['qrafikAyLabel', 'string'], ['emeliyyatNovu', 'string'],
@@ -92,6 +105,7 @@ $SQL_TYPES = [
     'date'   => 'DATE NULL',
     'number' => 'DECIMAL(12,2)',
     'int'    => 'INT',
+    'qty'    => 'DECIMAL(14,3)',   // anbar: say (kəsrli ola bilər)
 ];
 
 function fail($code, $msg) {
@@ -105,6 +119,7 @@ function cast_in($value, $type) {
         case 'json':   return json_encode($value === null ? [] : $value, JSON_UNESCAPED_UNICODE);
         case 'date':   return ($value === '' || $value === null) ? null : $value;
         case 'number': return ($value === '' || $value === null) ? null : (float) $value;
+        case 'qty':    return ($value === '' || $value === null) ? null : (float) $value;
         case 'int':    return ($value === '' || $value === null) ? null : (int) $value;
         default:       return $value === null ? '' : $value;
     }
@@ -114,6 +129,7 @@ function cast_out($value, $type) {
     switch ($type) {
         case 'json':   return $value === null ? [] : json_decode($value, true);
         case 'number': return $value === null ? 0 : (float) $value;
+        case 'qty':    return $value === null ? 0 : (float) $value;
         case 'int':    return $value === null ? 0 : (int) $value;
         default:       return $value === null ? '' : $value;
     }

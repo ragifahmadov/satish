@@ -48,6 +48,10 @@ $REPORTS = [
     'goods' => ['Anbar: Mallar', 'goods'],
     'warehouses' => ['Anbar: Anbarlar', 'warehouses'],
     'suppliers' => ['Anbar: Təchizatçılar', 'suppliers'],
+    'stock-docs' => ['Anbar sənədləri', 'stock-docs'],
+    'stock-doc' => ['Anbar sənədi (sətirlər)', 'stock-docs'],
+    'stock-balance' => ['Anbar qalıqları', 'report-stock'],
+    'stock-moves' => ['Mal hərəkəti', 'report-stock-moves'],
     'daily-payments' => ['Gündəlik / aylıq ödənişlər (təhsilatçılar üzrə)', 'report-daily-payments'],
 ];
 

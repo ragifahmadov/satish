@@ -33,16 +33,126 @@ $ctx = current_user();
 $pdo = get_pdo();
 $kind = (string) ($_POST['kind'] ?? '');
 $action = (string) ($_POST['action'] ?? '');
-if (!isset(['goods' => 1, 'warehouses' => 1][$kind])) { gi_fail(400, 'Naməlum idxal növü.'); }
+if (!isset(['goods' => 1, 'warehouses' => 1, 'balances' => 1][$kind])) { gi_fail(400, 'Naməlum idxal növü.'); }
 if (!in_array($action, ['preview', 'commit'], true)) { gi_fail(400, 'Naməlum əməliyyat.'); }
 if (!authz_is_admin($ctx)) {
-    audit_event($pdo, 'ACCESS_DENIED', 'İcazə verilmədi: 1C-dən idxal — ' . ($kind === 'goods' ? 'mallar' : 'anbarlar'), ['entity' => $kind]);
+    audit_event($pdo, 'ACCESS_DENIED', 'İcazə verilmədi: 1C-dən idxal — ' . ['goods' => 'mallar', 'warehouses' => 'anbarlar', 'balances' => 'ilkin qalıq'][$kind], ['entity' => $kind === 'balances' ? 'stock_docs' : $kind]);
     gi_fail(403, '1C-dən idxal yalnız administrator üçündür.');
 }
 if (empty($_FILES['file']['tmp_name']) || !is_uploaded_file($_FILES['file']['tmp_name'])) { gi_fail(400, 'Faylı seçin (.xlsx).'); }
 if ((int) ($_FILES['file']['size'] ?? 0) > GI_MAX_BYTES) { gi_fail(400, 'Fayl çox böyükdür (maksimum 10 MB).'); }
 $fileName = (string) ($_FILES['file']['name'] ?? '');
 if (!preg_match('/\.xlsx$/i', $fileName)) { gi_fail(400, 'Yalnız .xlsx faylı qəbul olunur (1C-də «Сохранить как» → Excel 2007 .xlsx).'); }
+
+/* ---------- İLKİN QALIQ (QAYDALAR 66): 1C «Себестоимость остатков» → hər anbar üçün QARALAMA «İlkin qalıq» sənədi ----------
+   Sütunlar adla: Склад (yoxdursa — adı mövcud anbarın adı olan sətir anbar başlığı sayılır), Номенклатура/Наименование, Код, Количество, Сумма/Себестоимость/Стоимость.
+   Mal: kod, yoxdursa ad (tək olmalıdır). Say ≤ 0, mənfi maya, xidmət/passiv mal, tapılmayan anbar/mal — buraxılır (səbəb ilə); maya 0 — xəbərdarlıq.
+   Artıq «İlkin qalıq» sənədi olan anbar buraxılır (təkrar olmasın). Təsdiq — «Anbar: Sənədlər» ekranında, əl ilə. */
+if ($kind === 'balances') {
+    try { $sheet = xlsx_read_sheet($_FILES['file']['tmp_name']); } catch (Throwable $e) { gi_fail(400, 'Fayl oxunmadı: ' . $e->getMessage()); }
+    if (count($sheet) > GI_MAX_ROWS) { gi_fail(400, 'Faylda sətir çox çoxdur.'); }
+    $BC = ['ad' => ['номенклатура', 'наименование', 'товар', 'mal', 'ad'], 'kod' => ['код', 'kod'], 'wh' => ['склад', 'структурнаяединица', 'anbar'],
+        'q' => ['количество', 'остаток', 'конечныйостаток', 'say'], 'c' => ['сумма', 'себестоимость', 'стоимость', 'суммасебестоимости', 'maya', 'məbləğ']];
+    $hdr = null; $ix = [];
+    $n = 0;
+    foreach ($sheet as $ri => $cells) {
+        if (++$n > 40) break;
+        $keys = [];
+        foreach ($cells as $ci => $v) { $k = gi_hkey($v); if ($k !== '' && !isset($keys[$k])) $keys[$k] = $ci; }
+        $hasAd = false; foreach ($BC['ad'] as $c) { if (isset($keys[$c])) { $hasAd = true; break; } }
+        $hasQ = false; foreach ($BC['q'] as $c) { if (isset($keys[$c])) { $hasQ = true; break; } }
+        if ($hasAd && $hasQ) {
+            $hdr = $ri;
+            foreach ($BC as $f => $list) { foreach ($list as $c) { if (isset($keys[$c])) { $ix[$f] = $keys[$c]; break; } } }
+            break;
+        }
+    }
+    if ($hdr === null) gi_fail(400, 'Başlıq tapılmadı: faylda «Номенклатура» və «Количество» sütunları olmalıdır.');
+    if (!isset($ix['c'])) gi_fail(400, 'Faylda maya sütunu yoxdur («Сумма» / «Себестоимость»).');
+    $whBy = []; $whAll = [];
+    foreach ($pdo->query("SELECT id, kod, ad, aktiv FROM warehouses")->fetchAll() as $w) { $whBy[lk_norm($w['ad'])] = $w; if ($w['kod'] !== '') $whBy['#' . lk_norm($w['kod'])] = $w; $whAll[$w['id']] = $w; }
+    $gKod = []; $gName = []; $gAll = [];
+    foreach ($pdo->query("SELECT id, kod, ad, aktiv, xidmet FROM goods")->fetchAll() as $g) { $gAll[$g['id']] = $g; if ($g['kod'] !== '') $gKod[lk_norm($g['kod'])] = $g['id']; $gName[lk_norm($g['ad'])][] = $g['id']; }
+    $hasIlkin = [];
+    foreach ($pdo->query("SELECT warehouseId, nomre FROM stock_docs WHERE nov = 'ilkin'")->fetchAll() as $d) { $hasIlkin[$d['warehouseId']] = $d['nomre']; }
+    $num = function ($v) { $v = str_replace([' ', ','], ['', '.'], trim((string) $v)); return is_numeric($v) ? (float) $v : null; };
+    $cell = function ($cells, $f) use ($ix) { return isset($ix[$f]) ? trim((string) ($cells[$ix[$f]] ?? '')) : ''; };
+    $curWh = null; $curWhName = '';
+    $rows = []; $by = [];
+    foreach ($sheet as $ri => $cells) {
+        if ($ri <= $hdr) continue;
+        $ad = inv_clean($cell($cells, 'ad'));
+        if ($ad === '' || preg_match('/^(итого|всего|cəmi)/iu', $ad)) continue;
+        if (isset($ix['wh'])) {
+            $wn = inv_clean($cell($cells, 'wh'));
+            if ($wn !== '') { $curWhName = $wn; $curWh = $whBy[lk_norm($wn)] ?? null; }
+        } elseif (isset($whBy[lk_norm($ad)]) && $cell($cells, 'kod') === '') {   // anbar başlığı sətri (iyerarxik hesabat)
+            $curWhName = $ad; $curWh = $whBy[lk_norm($ad)]; continue;
+        }
+        $kod = inv_clean($cell($cells, 'kod'), 50);
+        if (preg_match('/^\d+\.0+$/', $kod)) $kod = preg_replace('/\.0+$/', '', $kod);
+        $q = $num($cell($cells, 'q')); $c = $num($cell($cells, 'c'));
+        $r = ['n' => $ri + 1, 'wh' => $curWhName, 'kod' => $kod, 'ad' => $ad, 'q' => $q === null ? null : round($q, 3), 'c' => $c === null ? null : round($c, 2), 'act' => 'ok', 'why' => ''];
+        $gid = null;
+        if ($kod !== '' && isset($gKod[lk_norm($kod)])) $gid = $gKod[lk_norm($kod)];
+        elseif (count($gName[lk_norm($ad)] ?? []) === 1) $gid = $gName[lk_norm($ad)][0];
+        if ($curWhName === '') { $r['act'] = 'skip'; $r['why'] = 'Anbar müəyyən deyil'; }
+        elseif (!$curWh) { $r['act'] = 'skip'; $r['why'] = 'Anbar «' . $curWhName . '» bazada yoxdur — əvvəl anbarı yaradın / idxal edin'; }
+        elseif (!(int) $curWh['aktiv']) { $r['act'] = 'skip'; $r['why'] = 'Anbar passivdir'; }
+        elseif (isset($hasIlkin[$curWh['id']])) { $r['act'] = 'skip'; $r['why'] = 'Bu anbarda artıq ilkin qalıq sənədi var (' . $hasIlkin[$curWh['id']] . ')'; }
+        elseif ($gid === null) { $r['act'] = 'skip'; $r['why'] = count($gName[lk_norm($ad)] ?? []) > 1 ? 'Bazada bu adda bir neçə mal var — kodla ixrac edin' : 'Mal bazada tapılmadı — əvvəl malları idxal edin'; }
+        elseif ((int) $gAll[$gid]['xidmet']) { $r['act'] = 'skip'; $r['why'] = 'Xidmətdir — anbar uçotu yoxdur'; }
+        elseif (!(int) $gAll[$gid]['aktiv']) { $r['act'] = 'skip'; $r['why'] = 'Mal passivdir'; }
+        elseif ($q === null || $q <= 0) { $r['act'] = 'skip'; $r['why'] = 'Say müsbət deyil'; }
+        elseif ($c !== null && $c < 0) { $r['act'] = 'skip'; $r['why'] = 'Mənfi maya (1C-də düzəldin)'; }
+        elseif ($c === null || $c == 0) { $r['act'] = 'warn'; $r['why'] = 'Maya 0 / boş — 0 ilə yazılacaq'; }
+        if ($r['act'] !== 'skip') {
+            $k = $curWh['id'] . '|' . $gid;
+            if (!isset($by[$curWh['id']])) $by[$curWh['id']] = [];
+            if (!isset($by[$curWh['id']][$gid])) $by[$curWh['id']][$gid] = ['goodsId' => $gid, 'say' => 0, 'mebleg' => 0];
+            $by[$curWh['id']][$gid]['say'] += $q; $by[$curWh['id']][$gid]['mebleg'] += (float) $c;
+        }
+        $rows[] = $r;
+    }
+    $whSum = [];
+    foreach ($by as $wid => $ls) {
+        $whSum[] = ['id' => $wid, 'ad' => $whAll[$wid]['ad'], 'lines' => count($ls), 'q' => round(array_sum(array_column($ls, 'say')), 3), 'c' => round(array_sum(array_column($ls, 'mebleg')), 2)];
+    }
+    $cnt = ['ok' => 0, 'warn' => 0, 'skip' => 0];
+    foreach ($rows as $r) $cnt[$r['act']]++;
+    if ($action === 'preview') gi_out(['kind' => 'balances', 'file' => $fileName, 'counts' => $cnt, 'warehouses' => $whSum, 'rows' => $rows]);
+    $tarix = (string) ($_POST['tarix'] ?? '');
+    if (!preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $tarix, $m) || !checkdate((int) $m[2], (int) $m[3], (int) $m[1])) gi_fail(400, 'İlkin qalığın tarixini seçin.');
+    if ($tarix > baku_today()) gi_fail(400, 'Gələcək tarix seçmək olmaz.');
+    if (!$by) gi_fail(400, 'Yazılacaq sətir yoxdur.');
+    $_SERVER['HTTP_X_OP_ID'] = make_uuid();
+    $_SERVER['HTTP_X_OP_LABEL'] = rawurlencode('1C-dən idxal: ilkin qalıq');
+    $made = [];
+    $pdo->beginTransaction();
+    try {
+        foreach ($by as $wid => $ls) {
+            $lines = [];
+            foreach ($ls as $l) { $lines[] = ['goodsId' => $l['goodsId'], 'say' => round($l['say'], 3), 'mebleg' => round($l['mebleg'], 2), 'qiymet' => null]; }
+            [$err, $head, $clean] = stock_validate($pdo, ['nov' => 'ilkin', 'tarix' => $tarix, 'warehouseId' => $wid, 'qeyd' => '1C idxalı: ' . $fileName, 'lines' => $lines], false);
+            if ($err !== '') { $pdo->rollBack(); gi_fail(400, '«' . $whAll[$wid]['ad'] . '»: ' . $err); }
+            $id = make_uuid(); $now = date('Y-m-d H:i:s');
+            $pdo->prepare("INSERT INTO stock_docs (id, createdAt, nov, nomre, tarix, warehouseId, fromWarehouseId, supplierId, supplierDocNo, status, postedAt, postedBy, cemSay, cemMebleg, qeyd, createdBy)
+                VALUES (?,?,?,?,?,?,NULL,NULL,'','draft',NULL,NULL,?,?,?,?)")
+                ->execute([$id, $now, 'ilkin', stock_next_nomre($pdo, 'ilkin'), $tarix, $wid, $head['cemSay'], $head['cemMebleg'], $head['qeyd'], (string) ($ctx['username'] ?? '')]);
+            $ins = $pdo->prepare("INSERT INTO stock_doc_lines (id, createdAt, docId, sira, goodsId, say, qiymet, mebleg, maya) VALUES (?,?,?,?,?,?,?,?,NULL)");
+            foreach ($clean as $i => $l) { $ins->execute([make_uuid(), $now, $id, $i + 1, $l['goodsId'], $l['say'], $l['qiymet'], $l['mebleg']]); }
+            $doc = stock_doc_get($pdo, $id);
+            $ch = []; foreach (stock_doc_text($pdo, $doc) as $k => $v) { if ($v !== '') $ch[] = ['f' => $k, 'l' => $k, 'o' => '', 'n' => $v]; }
+            audit_insert($pdo, ['action' => 'CREATE', 'entity' => 'stock_docs', 'entityId' => $id, 'entityLabel' => audit_cut(stock_doc_label($doc), 250),
+                'summary' => audit_cut('Yaradıldı (qaralama, 1C idxalı): ' . stock_doc_label($doc) . ' — ' . count($clean) . ' sətir', 500), 'changes' => $ch]);
+            $made[] = ['id' => $id, 'nomre' => $doc['nomre'], 'ad' => $whAll[$wid]['ad'], 'lines' => count($clean)];
+        }
+        audit_insert($pdo, ['action' => 'IMPORT', 'entity' => 'stock_docs', 'summary' => audit_cut('1C-dən ilkin qalıq (' . $fileName . '): ' . count($made) . ' qaralama sənəd, '
+            . ($cnt['ok'] + $cnt['warn']) . ' sətir (' . $cnt['warn'] . ' mayasız), ' . $cnt['skip'] . ' buraxıldı; tarix ' . period_fmt($tarix), 500)]);
+        $pdo->commit();
+    } catch (Throwable $e) { if ($pdo->inTransaction()) $pdo->rollBack(); throw $e; }
+    gi_out(['ok' => true, 'docs' => $made, 'counts' => $cnt]);
+}
 
 /* ---------- faylın oxunması ---------- */
 

@@ -288,9 +288,54 @@ if ($report === 'daily-payments') {
         foreach ($ids as $id) { if (!isset($found[$id])) $cols[] = ['id' => $id, 'name' => '(silinib)', 'left' => true]; }
         usort($cols, function ($a, $b) { return strcmp(mb_strtolower($a['name']), mb_strtolower($b['name'])); });
     }
-    if (isset($withPay['']) || $sel === '__none__') { $cols[] = ['id' => '', 'name' => '', 'left' => false]; }
+    // ---- Plan sətirləri (QAYDALAR 64-ə əlavə, 2026-12-27; istifadəçinin nümunəsi Gundelik_odenisler_01.12_-26.12_2026.xlsx) ----
+    // Plan / Gecikmə / Cəmi borc öhdəliyi — Cari ay planının hesabı (mp_contract_plans), müqavilənin HAZIRKI təhsilatçısına; dövr: $from — planın sonu
+    // (gün / təqvim ayı: son tarixin ayının sonu; hesabat ayı: son ayın sonu, açıq ay — başlanğıc + 1 ay − 1 gün), yəni son ayın taksiti daxildir.
+    // Plan ödənişi / Gecikmə ödənişi — dövrün ödənişləri (xanalarla eyni süzgəc) müqavilə üzrə tarix sırası ilə: ƏVVƏL dövrün taksiti, SONRA gecikmə
+    // (istifadəçi qərarı); planı aşan hissə «Plan ödənişi»-nə; ödənişi QƏBUL EDƏN təhsilatçının sütununa. Plan ödənişi + Gecikmə ödənişi = Cəmi ödənilib.
+    if ($group === 'per') {
+        $lb = $buckets[count($buckets) - 1];
+        $planTo = !empty($lb['open']) ? (new DateTime($lb['from']))->modify('+1 month')->modify('-1 day')->format('Y-m-d') : $lb['to'];
+    } else {
+        $planTo = date('Y-m-t', strtotime(substr($to, 0, 7) . '-01'));
+    }
+    $plan = []; $rem = [];
+    $padd = function ($c, $k, $v) use (&$plan) { if (!isset($plan[$c])) $plan[$c] = ['p' => 0.0, 'g' => 0.0, 'pp' => 0.0, 'gp' => 0.0]; $plan[$c][$k] += $v; };
+    foreach (mp_contract_plans($pdo, $ctx, $sel, $from, $planTo) as $r) {
+        $P = max(0, (float) $r['_plan'] - (float) $r['_arrears']); $G = max(0, (float) $r['_arrears']);
+        $c = (string) ($r['currentCollectorId'] ?? '');
+        $padd($c, 'p', $P); $padd($c, 'g', $G);
+        $rem[(string) $r['id']] = [$P, $G];
+    }
+    $ps = $pdo->prepare("SELECT p.contractId, COALESCE(p.collectorId, '') AS col, p.meblag FROM payments p WHERE " . implode(' AND ', $where) . " ORDER BY p.contractId, p.odemeTarixi, p.id");
+    $ps->execute($params);
+    foreach ($ps->fetchAll() as $r) {
+        $amt = (float) $r['meblag']; $col = (string) $r['col']; $cid = (string) $r['contractId'];
+        if ($amt <= 0 || !isset($rem[$cid])) { $padd($col, 'pp', $amt); continue; }
+        $toP = min($amt, $rem[$cid][0]); $rem[$cid][0] -= $toP;
+        $rest = $amt - $toP;
+        $toG = min($rest, $rem[$cid][1]); $rem[$cid][1] -= $toG;
+        $padd($col, 'pp', $toP + ($rest - $toG)); $padd($col, 'gp', $toG);
+    }
+    // planı olan, amma sütunlarda olmayan təhsilatçı (məs. işdən çıxıb, müqavilələri hələ ondadır) və «Təyin olunmayıb»
+    $have = []; foreach ($cols as $c) { $have[$c['id']] = true; }
+    $extra = [];
+    foreach ($plan as $c => $v) { if (!isset($have[$c]) && ($v['p'] + $v['g'] + $v['pp'] + $v['gp']) > 0.004) $extra[] = (string) $c; }
+    $noneExtra = in_array('', $extra, true);
+    $extra = array_values(array_filter($extra, function ($x) { return $x !== ''; }));
+    if ($extra) {
+        $ns = $pdo->prepare("SELECT id, soyad, ad, ataAdi FROM collectors WHERE id IN (" . implode(',', array_fill(0, count($extra), '?')) . ")");
+        $ns->execute($extra);
+        $nm = []; foreach ($ns->fetchAll() as $r) { $nm[(string) $r['id']] = audit_full_name($r); }
+        $last = ($cols && $cols[count($cols) - 1]['id'] === '') ? array_pop($cols) : null;
+        foreach ($extra as $id) { $cols[] = ['id' => $id, 'name' => $nm[$id] ?? '(silinib)', 'left' => !isset($working[$id]) && $sel === '']; }
+        if ($last) $cols[] = $last;
+    }
+    if ($noneExtra) { $cols[] = ['id' => '', 'name' => '', 'left' => false]; }
+    $planOut = [];
+    foreach ($plan as $c => $v) { $planOut[$c] = ['p' => round($v['p'], 2), 'g' => round($v['g'], 2), 'pp' => round($v['pp'], 2), 'gp' => round($v['gp'], 2)]; }
     report_timing_header($t0, $tm);
-    echo json_encode(['group' => $group, 'from' => $from, 'to' => $to, 'buckets' => $buckets, 'cols' => $cols, 'cells' => $cells], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+    echo json_encode(['group' => $group, 'from' => $from, 'to' => $to, 'planTo' => $planTo, 'buckets' => $buckets, 'cols' => $cols, 'cells' => $cells, 'plan' => (object) $planOut], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
     exit;
 }
 

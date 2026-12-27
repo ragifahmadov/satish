@@ -5195,8 +5195,23 @@ function gdMatrix(){
   // Sütun sırası (istifadəçi istəyi): dövrün cəminə görə çoxdan aza; ödənişsizlər sonda, bərabərlər və ödənişsizlər — əlifba; «Təyin olunmayıb» həmişə ən axırda
   const sum=c=>Math.round((colSum[c.id]||0)*100);
   const cols=d.cols.slice().sort((a,b)=>(a.id===''?1:0)-(b.id===''?1:0) || sum(b)-sum(a) || String(a.name).localeCompare(String(b.name),'az'));
-  return {days, label, group:d.group||'day', cols, cell, rowSum, colSum, total, count};
+  // Plan sətirləri (server: Cari ay planının hesabı, hazırkı təhsilatçıya; ödəniş bölgüsü — əvvəl dövrün taksiti, sonra gecikmə; qəbul edənə)
+  const pv=(id,k)=>Number(((d.plan||{})[id]||{})[k])||0;
+  const plan={}; const ptot={p:0,g:0,t:0,pp:0,gp:0,paid:total};
+  for(const c of cols){ const o={p:pv(c.id,'p'), g:pv(c.id,'g'), pp:pv(c.id,'pp'), gp:pv(c.id,'gp')}; o.t=o.p+o.g; o.paid=colSum[c.id]||0; plan[c.id]=o; ['p','g','t','pp','gp'].forEach(k=>ptot[k]+=o[k]); }
+  return {days, label, group:d.group||'day', cols, cell, rowSum, colSum, total, count, plan, ptot, planTo:d.planTo};
 }
+// Plan sətirləri — istifadəçinin nümunəsindəki ad və sıra ilə (QAYDALAR 64-ə əlavə)
+const GD_PLAN_ROWS=[
+  {l:'Plan', k:'p', hint:'Dövrün taksiti: dövrdə çatan taksitlər (gecikmə xaric) — müqavilənin hazırkı təhsilatçısına'},
+  {l:'Gecikmə', k:'g', hint:'Dövrün əvvəlinə qalan qrafik borcu'},
+  {l:'Cəmi borc öhdəliyi', k:'t', hint:'Plan + Gecikmə'},
+  {l:'Plan ödənişi', k:'pp', hint:'Dövrün ödənişlərindən əvvəl taksitə düşən hissə (+ planı aşan hissə) — qəbul edən təhsilatçıya'},
+  {l:'Gecikmə ödənişi', k:'gp', hint:'Taksit bağlandıqdan sonra gecikməyə düşən hissə'},
+  {l:'Cəmi ödənilib', k:'paid', hint:'Dövrün bütün ödənişləri (yuxarıdakı xanaların cəmi) = Plan ödənişi + Gecikmə ödənişi', bold:true},
+  {l:'İcra faizi', k:'pct', hint:'Cəmi ödənilib ÷ Cəmi borc öhdəliyi', bold:true},
+];
+function gdPlanVal(o,k){ return k==='pct'?(o.t>0.004?o.paid/o.t:null):o[k]; }
 function gdResultRows(){ return (gdR.applied && gdR.data && !gdR.loading && !gdR.err)?gdMatrix().days:[]; }
 function gdTitle(){
   const d=gdR.data;
@@ -5216,13 +5231,16 @@ function gdFilterDescription(){
 function gdSheet(){
   const m=gdMatrix(), n=m.cols.length, last=xlColName(n+1), H=v=>({v, s:1});
   const rows=[[{v:gdTitle(), s:5}], []];
-  rows.push([H('Tarix')].concat(m.cols.map((c,i)=>i===0?H('Təhsilatçı'):H(''))).concat([H('Yekun')]));
+  rows.push([H(m.group==='day'?'Tarix və Plan':'Ay və Plan')].concat(m.cols.map((c,i)=>i===0?H('Təhsilatçı'):H(''))).concat([H('Yekun')]));
   rows.push([H('')].concat(m.cols.map(c=>H(gdColName(c)))).concat([H('')]));
   for(const day of m.days){
     const r=m.cell[day]||{};
     rows.push([m.group==='day'?{v:day,t:'date'}:m.label[day]].concat(m.cols.map(c=>r[c.id]!=null?{v:r[c.id],t:'money'}:'')).concat([m.rowSum[day]!=null?{v:m.rowSum[day],t:'money'}:'']));
   }
-  rows.push([{v:'Cəmi:',s:5}].concat(m.cols.map(c=>({v:m.colSum[c.id]||0,t:'money'}))).concat([{v:m.total,t:'money'}]));
+  for(const pr of GD_PLAN_ROWS){   // istifadəçinin nümunəsi: Plan … İcra faizi (dəyərlər hesablanmış rəqəm, faiz — % formatında)
+    const cv=o=>{ const v=gdPlanVal(o,pr.k); return v==null?'':{v, t:pr.k==='pct'?'pct':'money'}; };
+    rows.push([pr.bold?{v:pr.l+(pr.k==='paid'?':':''),s:5}:pr.l].concat(m.cols.map(c=>cv(m.plan[c.id]))).concat([cv(m.ptot)]));
+  }
   const merges=['A1:'+last+'1','A3:A4',xlColName(n+1)+'3:'+xlColName(n+1)+'4'];
   if(n>1) merges.push('B3:'+xlColName(n)+'3');
   return {name:m.group==='day'?'Gündəlik ödənişlər':'Aylıq ödənişlər', raw:{rows, merges, widths:[m.group==='day'?13:(m.group==='cal'?16:30)].concat(m.cols.map(()=>16)).concat([16])}};
@@ -5258,6 +5276,7 @@ async function searchDailyPayments(){
   finally{ if(my===gdR.req) gdR.loading=false; }
   if(currentScreen==='report-daily-payments') refreshGd();
 }
+function gdPlanCell(v,k){ if(v==null) return '<span class="muted">—</span>'; return k==='pct'?(Math.round(v*10000)/100).toLocaleString('az-AZ',{minimumFractionDigits:2,maximumFractionDigits:2})+'%':fmtMoney(v); }
 function refreshGd(){
   const box=document.getElementById('gd-body'); if(!box) return;
   const eb=document.getElementById('export-btn'), ok=!!gdResultRows().length;
@@ -5270,10 +5289,11 @@ function refreshGd(){
   box.innerHTML=`<div style="font-weight:600;margin:0 2px 10px;">${esc(gdTitle())}</div>
     <div class="muted" style="font-size:13px;margin:0 2px 10px;"><strong>${m.cols.length}</strong> təhsilatçı &nbsp;·&nbsp; <strong>${m.count}</strong> ödəniş &nbsp;·&nbsp; Cəmi: <strong>${fmtMoney(m.total)}</strong></div>
     <div class="card"><div class="table-scroll rep-frame"><table class="table-compact" id="gd-table">
-    <thead><tr><th rowspan="2" style="vertical-align:bottom;">${m.group==='day'?'Tarix':'Ay'}</th>${m.cols.length?`<th colspan="${m.cols.length}" style="text-align:center;">Təhsilatçı</th>`:''}<th rowspan="2" class="num" style="vertical-align:bottom;">Yekun</th></tr>
+    <thead><tr><th rowspan="2" style="vertical-align:bottom;">${m.group==='day'?'Tarix və Plan':'Ay və Plan'}</th>${m.cols.length?`<th colspan="${m.cols.length}" style="text-align:center;">Təhsilatçı</th>`:''}<th rowspan="2" class="num" style="vertical-align:bottom;">Yekun</th></tr>
       <tr>${m.cols.map(c=>`<th class="num" style="white-space:normal;min-width:110px;">${c.id?esc(c.name):'<span class="muted">Təyin olunmayıb</span>'}${c.left?'<div class="muted" style="font-size:10.5px;font-weight:400;">işdən çıxıb</div>':''}</th>`).join('')}</tr></thead>
     <tbody>${m.days.map(day=>{ const r=m.cell[day]||{}; return `<tr><td style="white-space:nowrap;">${m.group==='day'?fmtDate(day):esc(m.label[day])}</td>${m.cols.map(c=>`<td class="num">${money(r[c.id])}</td>`).join('')}<td class="num"><strong>${money(m.rowSum[day])}</strong></td></tr>`; }).join('')}
-      <tr class="total-row"><td>Cəmi:</td>${m.cols.map(c=>`<td class="num">${fmtMoney(m.colSum[c.id]||0)}</td>`).join('')}<td class="num">${fmtMoney(m.total)}</td></tr></tbody></table></div></div>`;
+      ${GD_PLAN_ROWS.map(pr=>`<tr class="${pr.bold?'total-row':''}" style="${pr.k==='p'?'border-top:2px solid var(--border,#E3DDCB);':''}"><td style="white-space:nowrap;" title="${esc(pr.hint)}">${pr.l}${pr.k==='paid'?':':''}</td>${m.cols.map(c=>`<td class="num">${gdPlanCell(gdPlanVal(m.plan[c.id],pr.k),pr.k)}</td>`).join('')}<td class="num"><strong>${gdPlanCell(gdPlanVal(m.ptot,pr.k),pr.k)}</strong></td></tr>`).join('')}</tbody></table></div></div>
+    <div class="muted" style="font-size:12px;margin:8px 2px;">Plan və gecikmə — Cari ay planının hesabı ilə, ${fmtDate(gdR.data.from)}–${fmtDate(m.planTo||gdR.data.to)} dövrü üçün (son ayın taksiti daxil), müqavilənin hazırkı təhsilatçısına. Ödənişlər qəbul edən təhsilatçıya; hər müqavilədə ödəniş əvvəl dövrün taksitinə, sonra gecikməyə düşür, planı aşan hissə «Plan ödənişi»-ndədir.</div>`;
 }
 function renderReportDailyPayments(){
   gdR.applied=null; gdR.data=null; gdR.err=''; gdR.loading=false; gdR.req++;
@@ -6423,6 +6443,7 @@ function xlDateSerial(iso){
 // Üslublar: 0 adi, 1 başlıq, 2 məbləğ (#,##0.00), 3 tarix (dd.mm.yyyy), 4 tam ədəd, 5 qalın
 function xlCellXml(ref, v, type, style){
   if(v===null || v===undefined || v==='') return '';
+  if(type==='pct'){ const n=Number(v); if(!isFinite(n)) return ''; return `<c r="${ref}" s="6"><v>${Math.round(n*1000000)/1000000}</v></c>`; }   // faiz (0.00%)
   if(type==='qty'){ const n=Number(v); if(!isFinite(n)) return ''; return `<c r="${ref}"><v>${Math.round(n*1000)/1000}</v></c>`; }   // anbar: say (kəsrli)
   if(type==='money' || type==='int'){
     let n=Number(v); if(!isFinite(n)) return '';
@@ -6541,13 +6562,14 @@ async function xlBuildBlob(sheets){
       +'<fill><patternFill patternType="solid"><fgColor rgb="FFF3EFE4"/><bgColor indexed="64"/></patternFill></fill></fills>'
       +'<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>'
       +'<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
-      +'<cellXfs count="6">'
+      +'<cellXfs count="7">'
       +'<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
       +'<xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf>'
       +'<xf numFmtId="4" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>'
       +'<xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>'
       +'<xf numFmtId="1" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>'
       +'<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>'
+      +'<xf numFmtId="10" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>'
       +'</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>')},
     ...sheets.map((s,i)=>({name:`xl/worksheets/sheet${i+1}.xml`, data:enc.encode(xlSheetXml(s,i===0))})),
   ];
@@ -6612,7 +6634,8 @@ const REPORT_EXPORTS={
     get file(){ return gdIsMonth()?'Ayliq_odenisler':'Gundelik_odenisler'; },
     rows:()=>gdResultRows(),
     filters:()=>gdFilterDescription(),
-    totals:()=>{ const m=gdMatrix(); return [['Cəmi ödəniş',m.total],['Ödəniş sayı',m.count]]; },
+    totals:()=>{ const m=gdMatrix(); return [['Cəmi ödəniş',m.total],['Ödəniş sayı',m.count],['Cəmi borc öhdəliyi (plan + gecikmə)',Math.round(m.ptot.t*100)/100],
+      ['İcra faizi',m.ptot.t>0.004?(Math.round(m.total/m.ptot.t*10000)/100)+'%':'—'],['Planın dövrü',fmtDate(gdR.data.from)+' – '+fmtDate(m.planTo||gdR.data.to)]]; },
     sheets:()=>[gdSheet()],
   },
   'period-summary':{
@@ -6812,7 +6835,7 @@ async function exportReport(key){
     [{v:'Yüklənmə vaxtı (Bakı)',s:5}, fmtBaku(new Date().toISOString().slice(0,19).replace('T',' '))],
     [{v:'İstifadəçi',s:5}, currentUsername||'—'],
     [{v:'Sətir sayı',s:5}, {v:rows.length,t:'int'}],
-    ...def.totals(rows).map(t=>[{v:t[0],s:5},{v:t[1],t:'money'}]),
+    ...def.totals(rows).map(t=>[{v:t[0],s:5},{v:t[1],t:typeof t[1]==='string'?'text':'money'}]),
     ['',''],
     [{v:'Tətbiq olunan filtrlər',s:5}, filters.length?'':'Filtr yoxdur (bütün nəticələr)'],
     ...filters.map(f=>[f.l, f.v]),

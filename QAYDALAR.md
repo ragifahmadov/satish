@@ -428,6 +428,12 @@ Bu fayl brauzerdən açılmır (`.htaccess`). Yeni ekran/hesabat/skript əlavə 
    • Excel: başlıq «Mart 2026-Dekabr 2026-cı il tarixlərində aylıq ödənişlər (manatla)», 1-ci sütun ayın adı (mətn), vərəq «Aylıq ödənişlər», fayl `Ayliq_odenisler_…`.
    • (2026-12-17) Sütun sırası (istifadəçi istəyi): dövrün cəminə görə çoxdan aza (soldan sağa); ödənişsizlər sonda; bərabərlər və ödənişsizlər — əlifba; «Təyin olunmayıb» həmişə ən axırda.
      Brauzerdə (`gdMatrix`) — ekran və Excel eyni sıra; bütün bölgülərdə (gün / təqvim ayı / hesabat ayı).
+   • **Plan sətirləri (2026-12-27, istifadəçinin nümunəsi `Gundelik_odenisler_01.12_-26.12_2026.xlsx`):** cədvəlin altında, nümunədəki ad və sıra ilə: Plan · Gecikmə · Cəmi borc öhdəliyi ·
+     Plan ödənişi · Gecikmə ödənişi · Cəmi ödənilib: · İcra faizi; birinci sütunun başlığı «Tarix və Plan» («Ay və Plan»). Plan/Gecikmə — Cari ay planının hesabı (`mp_contract_plans`),
+     müqavilənin HAZIRKI təhsilatçısına, seçilən bütün dövr üçün: başlanğıc — `from`, son — son tarixin ayının sonu (hesabat ayında — son ayın sonu; açıq ay: başlanğıc + 1 ay − 1 gün),
+     yəni son ayın taksiti daxildir. Ödənişlər QƏBUL EDƏN təhsilatçıya; hər müqavilədə dövrün ödənişləri tarix sırası ilə ƏVVƏL dövrün taksitinə, SONRA gecikməyə (istifadəçi qərarı),
+     planı aşan hissə «Plan ödənişi»-nə — Plan ödənişi + Gecikmə ödənişi = Cəmi ödənilib. İcra faizi = Cəmi ödənilib ÷ Cəmi borc öhdəliyi (Excel-də % formatı). Planı olan, ödənişi olmayan
+     təhsilatçı da sütun alır. Excel yazıcısına `pct` tipi əlavə olundu.
 65. **Anbar — 1-ci mərhələ: kitabçalar (Mallar, Anbarlar, Təchizatçılar) + 1C-dən idxal** (`anbar.php`, `goods-import-api.php`; plan `claude/PLAN-ANBAR-1-KITABCALAR.md`):
    • Qərar B (2026-12-17): anbar uçotu bu sistemə keçir; hər satıcının öz anbarı ola bilər (əl ilə yaradılır); maya — orta çəkili; IMEI/seriya heç bir malda məcburi deyil.
      Bu mərhələdə mal hərəkəti, qalıq, maya və müqavilə malları YOXDUR (2–3-cü mərhələlər).

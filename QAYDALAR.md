@@ -434,6 +434,9 @@ Bu fayl brauzerdən açılmır (`.htaccess`). Yeni ekran/hesabat/skript əlavə 
      yəni son ayın taksiti daxildir. Ödənişlər QƏBUL EDƏN təhsilatçıya; hər müqavilədə dövrün ödənişləri tarix sırası ilə ƏVVƏL dövrün taksitinə, SONRA gecikməyə (istifadəçi qərarı),
      planı aşan hissə «Plan ödənişi»-nə — Plan ödənişi + Gecikmə ödənişi = Cəmi ödənilib. İcra faizi = Cəmi ödənilib ÷ Cəmi borc öhdəliyi (Excel-də % formatı). Planı olan, ödənişi olmayan
      təhsilatçı da sütun alır. Excel yazıcısına `pct` tipi əlavə olundu.
+   • **Müqavilə sayları (2026-12-29):** plan sətirlərinin üstündə — Normal müqavilələr · Gecikən müqavilələr · Məhkəmə / İcra · Cəmi müqavilə (hazırkı təhsilatçıya). Dəst — plan
+     hesabındakı müqavilələr (dövrün əvvəlində açıq, dövrdə bağlananlar da); Məhkəmə / İcra — HAZIRKI statusa görə ayrıca; qalanlarda Gecikən — dövrün əvvəlinə qrafik borcu (Gecikmə) > 0
+     (statusa görə deyil — Normal→Gecikmə statusu avtomatik dəyişmir), Normal — qalanı. Normal + Gecikən + Məhkəmə / İcra = Cəmi müqavilə (istifadəçi qərarları).
 65. **Anbar — 1-ci mərhələ: kitabçalar (Mallar, Anbarlar, Təchizatçılar) + 1C-dən idxal** (`anbar.php`, `goods-import-api.php`; plan `claude/PLAN-ANBAR-1-KITABCALAR.md`):
    • Qərar B (2026-12-17): anbar uçotu bu sistemə keçir; hər satıcının öz anbarı ola bilər (əl ilə yaradılır); maya — orta çəkili; IMEI/seriya heç bir malda məcburi deyil.
      Bu mərhələdə mal hərəkəti, qalıq, maya və müqavilə malları YOXDUR (2–3-cü mərhələlər).

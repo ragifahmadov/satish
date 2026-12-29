@@ -300,11 +300,19 @@ if ($report === 'daily-payments') {
         $planTo = date('Y-m-t', strtotime(substr($to, 0, 7) . '-01'));
     }
     $plan = []; $rem = [];
-    $padd = function ($c, $k, $v) use (&$plan) { if (!isset($plan[$c])) $plan[$c] = ['p' => 0.0, 'g' => 0.0, 'pp' => 0.0, 'gp' => 0.0]; $plan[$c][$k] += $v; };
+    $padd = function ($c, $k, $v) use (&$plan) { if (!isset($plan[$c])) $plan[$c] = ['p' => 0.0, 'g' => 0.0, 'pp' => 0.0, 'gp' => 0.0, 'n' => 0, 'nn' => 0, 'ng' => 0, 'nm' => 0]; $plan[$c][$k] += $v; };
+    // Müqavilə sayları (2026-12-27 əlavəsi, istifadəçi qərarları): dəst — plan hesabındakı müqavilələr (dövrün əvvəlində açıq, dövrdə bağlananlar da);
+    // Məhkəmə / İcra — HAZIRKI statusa görə ayrıca; qalanlarda Gecikən — dövrün əvvəlinə qrafik borcu (Gecikmə) > 0, Normal — qalanı. Normal + Gecikən + Məhkəmə = Cəmi.
+    $sids = contract_status_ids($pdo);
+    $courtIds = array_flip(array_values(array_filter([(string) ($sids['mehkeme'] ?? ''), (string) ($sids['icra'] ?? '')])));
     foreach (mp_contract_plans($pdo, $ctx, $sel, $from, $planTo) as $r) {
         $P = max(0, (float) $r['_plan'] - (float) $r['_arrears']); $G = max(0, (float) $r['_arrears']);
         $c = (string) ($r['currentCollectorId'] ?? '');
         $padd($c, 'p', $P); $padd($c, 'g', $G);
+        $padd($c, 'n', 1);
+        if (isset($courtIds[(string) ($r['statusId'] ?? '')])) $padd($c, 'nm', 1);
+        elseif ((float) $r['_arrears'] > 0.004) $padd($c, 'ng', 1);
+        else $padd($c, 'nn', 1);
         $rem[(string) $r['id']] = [$P, $G];
     }
     $ps = $pdo->prepare("SELECT p.contractId, COALESCE(p.collectorId, '') AS col, p.meblag FROM payments p WHERE " . implode(' AND ', $where) . " ORDER BY p.contractId, p.odemeTarixi, p.id");
@@ -320,7 +328,7 @@ if ($report === 'daily-payments') {
     // planı olan, amma sütunlarda olmayan təhsilatçı (məs. işdən çıxıb, müqavilələri hələ ondadır) və «Təyin olunmayıb»
     $have = []; foreach ($cols as $c) { $have[$c['id']] = true; }
     $extra = [];
-    foreach ($plan as $c => $v) { if (!isset($have[$c]) && ($v['p'] + $v['g'] + $v['pp'] + $v['gp']) > 0.004) $extra[] = (string) $c; }
+    foreach ($plan as $c => $v) { if (!isset($have[$c]) && ($v['p'] + $v['g'] + $v['pp'] + $v['gp'] > 0.004 || $v['n'] > 0)) $extra[] = (string) $c; }
     $noneExtra = in_array('', $extra, true);
     $extra = array_values(array_filter($extra, function ($x) { return $x !== ''; }));
     if ($extra) {
@@ -333,7 +341,8 @@ if ($report === 'daily-payments') {
     }
     if ($noneExtra) { $cols[] = ['id' => '', 'name' => '', 'left' => false]; }
     $planOut = [];
-    foreach ($plan as $c => $v) { $planOut[$c] = ['p' => round($v['p'], 2), 'g' => round($v['g'], 2), 'pp' => round($v['pp'], 2), 'gp' => round($v['gp'], 2)]; }
+    foreach ($plan as $c => $v) { $planOut[$c] = ['p' => round($v['p'], 2), 'g' => round($v['g'], 2), 'pp' => round($v['pp'], 2), 'gp' => round($v['gp'], 2),
+        'n' => (int) $v['n'], 'nn' => (int) $v['nn'], 'ng' => (int) $v['ng'], 'nm' => (int) $v['nm']]; }
     report_timing_header($t0, $tm);
     echo json_encode(['group' => $group, 'from' => $from, 'to' => $to, 'planTo' => $planTo, 'buckets' => $buckets, 'cols' => $cols, 'cells' => $cells, 'plan' => (object) $planOut], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
     exit;

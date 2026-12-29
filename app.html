@@ -5197,13 +5197,18 @@ function gdMatrix(){
   const cols=d.cols.slice().sort((a,b)=>(a.id===''?1:0)-(b.id===''?1:0) || sum(b)-sum(a) || String(a.name).localeCompare(String(b.name),'az'));
   // Plan sətirləri (server: Cari ay planının hesabı, hazırkı təhsilatçıya; ödəniş bölgüsü — əvvəl dövrün taksiti, sonra gecikmə; qəbul edənə)
   const pv=(id,k)=>Number(((d.plan||{})[id]||{})[k])||0;
-  const plan={}; const ptot={p:0,g:0,t:0,pp:0,gp:0,paid:total};
-  for(const c of cols){ const o={p:pv(c.id,'p'), g:pv(c.id,'g'), pp:pv(c.id,'pp'), gp:pv(c.id,'gp')}; o.t=o.p+o.g; o.paid=colSum[c.id]||0; plan[c.id]=o; ['p','g','t','pp','gp'].forEach(k=>ptot[k]+=o[k]); }
+  const plan={}; const ptot={p:0,g:0,t:0,pp:0,gp:0,paid:total,nn:0,ng:0,nm:0,n:0};
+  const NK=['nn','ng','nm','n'];
+  for(const c of cols){ const o={p:pv(c.id,'p'), g:pv(c.id,'g'), pp:pv(c.id,'pp'), gp:pv(c.id,'gp')}; NK.forEach(k=>o[k]=pv(c.id,k)); o.t=o.p+o.g; o.paid=colSum[c.id]||0; plan[c.id]=o; ['p','g','t','pp','gp'].concat(NK).forEach(k=>ptot[k]+=o[k]); }
   return {days, label, group:d.group||'day', cols, cell, rowSum, colSum, total, count, plan, ptot, planTo:d.planTo};
 }
 // Plan sətirləri — istifadəçinin nümunəsindəki ad və sıra ilə (QAYDALAR 64-ə əlavə)
 const GD_PLAN_ROWS=[
-  {l:'Plan', k:'p', hint:'Dövrün taksiti: dövrdə çatan taksitlər (gecikmə xaric) — müqavilənin hazırkı təhsilatçısına'},
+  {l:'Normal müqavilələr', k:'nn', cnt:true, first:true, hint:'Dövrün əvvəlinə qrafik borcu olmayan müqavilələr (Məhkəmə / İcra xaric) — hazırkı təhsilatçıya'},
+  {l:'Gecikən müqavilələr', k:'ng', cnt:true, hint:'Dövrün əvvəlinə qrafik borcu (Gecikmə) olan müqavilələr (Məhkəmə / İcra xaric)'},
+  {l:'Məhkəmə / İcra', k:'nm', cnt:true, hint:'Hazırkı statusu Məhkəmə və ya İcra olan müqavilələr'},
+  {l:'Cəmi müqavilə', k:'n', cnt:true, bold:true, hint:'Plan hesabındakı müqavilələr: dövrün əvvəlində açıq (dövrdə bağlananlar da). Normal + Gecikən + Məhkəmə / İcra'},
+  {l:'Plan', k:'p', first:true, hint:'Dövrün taksiti: dövrdə çatan taksitlər (gecikmə xaric) — müqavilənin hazırkı təhsilatçısına'},
   {l:'Gecikmə', k:'g', hint:'Dövrün əvvəlinə qalan qrafik borcu'},
   {l:'Cəmi borc öhdəliyi', k:'t', hint:'Plan + Gecikmə'},
   {l:'Plan ödənişi', k:'pp', hint:'Dövrün ödənişlərindən əvvəl taksitə düşən hissə (+ planı aşan hissə) — qəbul edən təhsilatçıya'},
@@ -5238,7 +5243,7 @@ function gdSheet(){
     rows.push([m.group==='day'?{v:day,t:'date'}:m.label[day]].concat(m.cols.map(c=>r[c.id]!=null?{v:r[c.id],t:'money'}:'')).concat([m.rowSum[day]!=null?{v:m.rowSum[day],t:'money'}:'']));
   }
   for(const pr of GD_PLAN_ROWS){   // istifadəçinin nümunəsi: Plan … İcra faizi (dəyərlər hesablanmış rəqəm, faiz — % formatında)
-    const cv=o=>{ const v=gdPlanVal(o,pr.k); return v==null?'':{v, t:pr.k==='pct'?'pct':'money'}; };
+    const cv=o=>{ const v=gdPlanVal(o,pr.k); return v==null?'':{v, t:pr.k==='pct'?'pct':(pr.cnt?'int':'money')}; };
     rows.push([pr.bold?{v:pr.l+(pr.k==='paid'?':':''),s:5}:pr.l].concat(m.cols.map(c=>cv(m.plan[c.id]))).concat([cv(m.ptot)]));
   }
   const merges=['A1:'+last+'1','A3:A4',xlColName(n+1)+'3:'+xlColName(n+1)+'4'];
@@ -5276,7 +5281,7 @@ async function searchDailyPayments(){
   finally{ if(my===gdR.req) gdR.loading=false; }
   if(currentScreen==='report-daily-payments') refreshGd();
 }
-function gdPlanCell(v,k){ if(v==null) return '<span class="muted">—</span>'; return k==='pct'?(Math.round(v*10000)/100).toLocaleString('az-AZ',{minimumFractionDigits:2,maximumFractionDigits:2})+'%':fmtMoney(v); }
+function gdPlanCell(v,k){ if(v==null) return '<span class="muted">—</span>'; if(['nn','ng','nm','n'].includes(k)) return String(Math.round(v)); return k==='pct'?(Math.round(v*10000)/100).toLocaleString('az-AZ',{minimumFractionDigits:2,maximumFractionDigits:2})+'%':fmtMoney(v); }
 function refreshGd(){
   const box=document.getElementById('gd-body'); if(!box) return;
   const eb=document.getElementById('export-btn'), ok=!!gdResultRows().length;
@@ -5292,8 +5297,8 @@ function refreshGd(){
     <thead><tr><th rowspan="2" style="vertical-align:bottom;">${m.group==='day'?'Tarix və Plan':'Ay və Plan'}</th>${m.cols.length?`<th colspan="${m.cols.length}" style="text-align:center;">Təhsilatçı</th>`:''}<th rowspan="2" class="num" style="vertical-align:bottom;">Yekun</th></tr>
       <tr>${m.cols.map(c=>`<th class="num" style="white-space:normal;min-width:110px;">${c.id?esc(c.name):'<span class="muted">Təyin olunmayıb</span>'}${c.left?'<div class="muted" style="font-size:10.5px;font-weight:400;">işdən çıxıb</div>':''}</th>`).join('')}</tr></thead>
     <tbody>${m.days.map(day=>{ const r=m.cell[day]||{}; return `<tr><td style="white-space:nowrap;">${m.group==='day'?fmtDate(day):esc(m.label[day])}</td>${m.cols.map(c=>`<td class="num">${money(r[c.id])}</td>`).join('')}<td class="num"><strong>${money(m.rowSum[day])}</strong></td></tr>`; }).join('')}
-      ${GD_PLAN_ROWS.map(pr=>`<tr class="${pr.bold?'total-row':''}" style="${pr.k==='p'?'border-top:2px solid var(--border,#E3DDCB);':''}"><td style="white-space:nowrap;" title="${esc(pr.hint)}">${pr.l}${pr.k==='paid'?':':''}</td>${m.cols.map(c=>`<td class="num">${gdPlanCell(gdPlanVal(m.plan[c.id],pr.k),pr.k)}</td>`).join('')}<td class="num"><strong>${gdPlanCell(gdPlanVal(m.ptot,pr.k),pr.k)}</strong></td></tr>`).join('')}</tbody></table></div></div>
-    <div class="muted" style="font-size:12px;margin:8px 2px;">Plan və gecikmə — Cari ay planının hesabı ilə, ${fmtDate(gdR.data.from)}–${fmtDate(m.planTo||gdR.data.to)} dövrü üçün (son ayın taksiti daxil), müqavilənin hazırkı təhsilatçısına. Ödənişlər qəbul edən təhsilatçıya; hər müqavilədə ödəniş əvvəl dövrün taksitinə, sonra gecikməyə düşür, planı aşan hissə «Plan ödənişi»-ndədir.</div>`;
+      ${GD_PLAN_ROWS.map(pr=>`<tr class="${pr.bold?'total-row':''}" style="${pr.first?'border-top:2px solid var(--border,#E3DDCB);':''}"><td style="white-space:nowrap;" title="${esc(pr.hint)}">${pr.l}${pr.k==='paid'?':':''}</td>${m.cols.map(c=>`<td class="num">${gdPlanCell(gdPlanVal(m.plan[c.id],pr.k),pr.k)}</td>`).join('')}<td class="num"><strong>${gdPlanCell(gdPlanVal(m.ptot,pr.k),pr.k)}</strong></td></tr>`).join('')}</tbody></table></div></div>
+    <div class="muted" style="font-size:12px;margin:8px 2px;">Müqavilə sayları hazırkı təhsilatçıya: Məhkəmə / İcra — hazırkı statusa görə, Gecikən — dövrün əvvəlinə qrafik borcu olan. Plan və gecikmə — Cari ay planının hesabı ilə, ${fmtDate(gdR.data.from)}–${fmtDate(m.planTo||gdR.data.to)} dövrü üçün (son ayın taksiti daxil), müqavilənin hazırkı təhsilatçısına. Ödənişlər qəbul edən təhsilatçıya; hər müqavilədə ödəniş əvvəl dövrün taksitinə, sonra gecikməyə düşür, planı aşan hissə «Plan ödənişi»-ndədir.</div>`;
 }
 function renderReportDailyPayments(){
   gdR.applied=null; gdR.data=null; gdR.err=''; gdR.loading=false; gdR.req++;
